@@ -6665,7 +6665,6 @@ dependencies = [
  "sha1_smol",
  "sha2",
  "shlex 1.3.0",
- "socket2",
  "sqlx",
  "symlink-rs",
  "sysinfo",
@@ -6708,7 +6707,6 @@ dependencies = [
  "dirs",
  "either",
  "enumset",
- "flate2",
  "futures",
  "hyper",
  "hyper-util",
@@ -6721,8 +6719,6 @@ dependencies = [
  "objc2-foundation",
  "paste",
  "path-util",
- "quartz_nbt",
- "regex",
  "serde",
  "serde_json",
  "serde_with",
@@ -6738,7 +6734,6 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
- "tempfile",
  "theseus",
  "thiserror 2.0.19",
  "tokio",
@@ -6750,7 +6745,6 @@ dependencies = [
  "urlencoding",
  "uuid",
  "windows 0.61.3",
- "zip 6.0.0",
 ]
 
 [[package]]

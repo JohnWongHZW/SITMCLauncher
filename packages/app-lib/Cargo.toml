@@ -92,7 +92,6 @@ serde_with = { workspace = true }
 sha1_smol = { workspace = true }
 sha2 = { workspace = true }
 shlex = { workspace = true }
-socket2 = { workspace = true }
 sqlx = { workspace = true, features = [
   "json",
   "macros",

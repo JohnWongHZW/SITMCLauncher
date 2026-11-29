@@ -16,7 +16,6 @@ dashmap = { workspace = true }
 dirs = { workspace = true }
 either = { workspace = true }
 enumset = { workspace = true, features = ["serde"] }
-flate2 = { workspace = true }
 futures = { workspace = true }
 hyper = { workspace = true, features = ["server"] }
 hyper-util = { workspace = true }
@@ -27,8 +26,6 @@ native-dialog = { workspace = true }
 notify = { workspace = true }
 paste = { workspace = true }
 path-util = { workspace = true }
-quartz_nbt = { workspace = true, features = ["serde"] }
-regex = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 serde_with = { workspace = true }
@@ -42,7 +39,6 @@ tauri-plugin-os = { workspace = true }
 tauri-plugin-single-instance = { workspace = true }
 tauri-plugin-updater = { workspace = true }
 tauri-plugin-window-state = { workspace = true }
-tempfile = { workspace = true }
 theseus = { workspace = true, features = ["tauri"] }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
@@ -53,7 +49,6 @@ trash = { workspace = true }
 url = { workspace = true }
 urlencoding = { workspace = true }
 uuid = { workspace = true, features = ["serde", "v4"] }
-zip = { workspace = true }
 
 [dependencies.tauri]
 workspace = true

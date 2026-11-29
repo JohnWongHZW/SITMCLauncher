@@ -3,10 +3,12 @@ import {
 	CoffeeIcon,
 	CpuIcon,
 	FileTextIcon,
+	GameIcon,
 	GaugeIcon,
 	InfoIcon,
 	KeyboardIcon,
 	LayoutTemplateIcon,
+	PaintbrushIcon,
 	RefreshCwIcon,
 	ToggleRightIcon,
 } from '@modrinth/assets'
@@ -23,7 +25,7 @@ import {
 import { settingsSearchEntries, type SettingsSearchEntry } from './settings-search-index'
 
 export interface SettingsCategory extends SettingsCategoryDefinition {
-	icon?: Component
+	icon: Component
 	content: Component
 	entries: SettingsSearchEntry[]
 }
@@ -31,12 +33,15 @@ export interface SettingsCategory extends SettingsCategoryDefinition {
 export interface SettingsGroup {
 	id: SettingsGroupId
 	name: MessageDescriptor
-	icon?: Component
+	icon: Component
 	categories: SettingsCategory[]
 }
 
 const categoryContent: Record<SettingsCategoryId, Pick<SettingsCategory, 'icon' | 'content'>> = {
-	interface: { content: defineAsyncComponent(() => import('./AppearanceSettings.vue')) },
+	interface: {
+		icon: PaintbrushIcon,
+		content: defineAsyncComponent(() => import('./AppearanceSettings.vue')),
+	},
 	'home-navigation': {
 		icon: LayoutTemplateIcon,
 		content: defineAsyncComponent(() => import('./HomeNavigationSettings.vue')),
@@ -100,6 +105,7 @@ const settingsGroupDefinitions: Omit<SettingsGroup, 'categories'>[] = [
 	{
 		id: 'game',
 		name: messages.game,
+		icon: GameIcon,
 	},
 	{
 		id: 'support',

@@ -395,7 +395,6 @@ const pageTitle: MessageDescriptor = settingsPageTitle
 						>
 							<component
 								:is="result.category.icon"
-								v-if="result.category.icon"
 								class="settings-search-result-icon"
 								aria-hidden="true"
 							/>
@@ -438,12 +437,7 @@ const pageTitle: MessageDescriptor = settingsPageTitle
 							:aria-expanded="expandedGroups[group.id]"
 							@click="toggleGroup(group.id)"
 						>
-							<component
-								:is="group.icon"
-								v-if="group.icon"
-								class="size-3.5 shrink-0"
-								aria-hidden="true"
-							/>
+							<component :is="group.icon" class="size-3.5 shrink-0" aria-hidden="true" />
 							<span class="truncate">{{ formatMessage(group.name) }}</span>
 							<ChevronDownIcon
 								class="ml-auto size-3.5 shrink-0 transition-transform"
@@ -459,12 +453,7 @@ const pageTitle: MessageDescriptor = settingsPageTitle
 								:class="{ 'is-active': activeCategory?.id === category.id }"
 								@click="selectCategory(category.id)"
 							>
-								<component
-									:is="category.icon"
-									v-if="category.icon"
-									class="size-4 shrink-0"
-									aria-hidden="true"
-								/>
+								<component :is="category.icon" class="size-4 shrink-0" aria-hidden="true" />
 								<span class="truncate">{{ categoryName(category) }}</span>
 							</button>
 						</div>
@@ -502,8 +491,7 @@ const pageTitle: MessageDescriptor = settingsPageTitle
 				<Transition name="settings-content-header" mode="out-in">
 					<header :key="activeCategory?.id ?? 'settings'" class="settings-content-header">
 						<component
-							:is="activeCategory.icon"
-							v-if="activeCategory?.icon"
+							:is="activeCategory?.icon"
 							class="size-5 text-secondary"
 							aria-hidden="true"
 						/>
