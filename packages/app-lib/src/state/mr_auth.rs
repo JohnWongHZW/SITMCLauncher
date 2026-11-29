@@ -1,4 +1,3 @@
-use crate::state::{CacheBehaviour, CachedEntry};
 use crate::util::fetch::{FetchSemaphore, fetch_advanced};
 use chrono::{DateTime, Duration, TimeZone, Utc};
 use dashmap::DashMap;
@@ -34,7 +33,6 @@ impl ModrinthCredentials {
                     None,
                     None,
                     Some(("Authorization", &*creds.session)),
-                    None,
                     None,
                     Some("/v2/session/refresh"),
                     semaphore,
@@ -172,23 +170,6 @@ impl ModrinthCredentials {
 
         Ok(())
     }
-
-    pub(crate) async fn refresh_all() -> crate::Result<()> {
-        let state = crate::State::get().await?;
-        let all = Self::get_all(&state.pool).await?;
-
-        let user_ids = all.into_iter().map(|x| x.0).collect::<Vec<_>>();
-
-        CachedEntry::get_user_many(
-            &user_ids.iter().map(|x| &**x).collect::<Vec<_>>(),
-            Some(CacheBehaviour::Bypass),
-            &state.pool,
-            &state.fetch_semaphore,
-        )
-        .await?;
-
-        Ok(())
-    }
 }
 
 pub const fn get_login_url() -> &'static str {
@@ -227,7 +208,6 @@ async fn fetch_info(
         None,
         None,
         Some(("Authorization", token)),
-        None,
         None,
         Some("/v2/user"),
         semaphore,

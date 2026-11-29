@@ -29,7 +29,7 @@ struct TrayLabels {
 fn tray_labels(locale: &str) -> TrayLabels {
     if locale.eq_ignore_ascii_case("zh-CN") {
         TrayLabels {
-            show_launcher: "显示 Axolotl 启动器",
+            show_launcher: "显示 SITMC Launcher",
             launch_instance: "启动实例",
             lightweight_mode: "轻量模式",
             quit: "退出",
@@ -37,7 +37,7 @@ fn tray_labels(locale: &str) -> TrayLabels {
         }
     } else if locale.eq_ignore_ascii_case("zh-TW") {
         TrayLabels {
-            show_launcher: "顯示 Axolotl 啟動器",
+            show_launcher: "顯示 SITMC Launcher",
             launch_instance: "啟動實例",
             lightweight_mode: "輕量模式",
             quit: "結束",
@@ -45,7 +45,7 @@ fn tray_labels(locale: &str) -> TrayLabels {
         }
     } else {
         TrayLabels {
-            show_launcher: "Show Axolotl Launcher",
+            show_launcher: "Show SITMC Launcher",
             launch_instance: "Launch instance",
             lightweight_mode: "Lightweight mode",
             quit: "Quit",
@@ -509,7 +509,7 @@ fn destroy_main_window(app: &AppHandle) -> Result<(), String> {
 fn create_lightweight_host_window(app: &AppHandle) -> Result<(), String> {
     if app.get_window(LIGHTWEIGHT_HOST_WINDOW_LABEL).is_none() {
         WindowBuilder::new(app, LIGHTWEIGHT_HOST_WINDOW_LABEL)
-            .title("Axolotl Launcher")
+            .title(theseus::brand::PRODUCT_NAME)
             .visible(false)
             .focused(false)
             .focusable(false)
@@ -537,7 +537,7 @@ fn create_main_window(app: &AppHandle, route: &str) -> Result<(), String> {
             MAIN_WINDOW_LABEL,
             WebviewUrl::App(route.into()),
         )
-        .title("Axolotl Launcher")
+        .title(theseus::brand::PRODUCT_NAME)
         .inner_size(1280.0, 800.0)
         .min_inner_size(1100.0, 700.0)
         .resizable(true)
@@ -608,10 +608,20 @@ async fn rebuild_tray_menu(
     has_running_processes: bool,
     running_instance_ids: &HashSet<String>,
 ) -> Result<(), String> {
-    let locale = theseus::settings::get()
-        .await
-        .map(|settings| settings.locale)
-        .unwrap_or_default();
+    let (locale, instances) = if theseus::State::initialized() {
+        let locale = theseus::settings::get()
+            .await
+            .map(|settings| settings.locale)
+            .unwrap_or_default();
+        let instances =
+            theseus::instance::list().await.unwrap_or_else(|error| {
+                tracing::debug!("Tray instance list is unavailable: {error}");
+                Vec::new()
+            });
+        (locale, instances)
+    } else {
+        (String::new(), Vec::new())
+    };
     let labels = tray_labels(&locale);
     let show_launcher = MenuItem::with_id(
         app,
@@ -636,10 +646,6 @@ async fn rebuild_tray_menu(
         .map_err(|error| error.to_string())?;
     let second_separator = PredefinedMenuItem::separator(app)
         .map_err(|error| error.to_string())?;
-    let instances = theseus::instance::list().await.unwrap_or_else(|error| {
-        tracing::debug!("Tray instance list is unavailable: {error}");
-        Vec::new()
-    });
     let mut instance_items = Vec::with_capacity(instances.len());
     for instance in instances {
         let running = running_instance_ids.contains(&instance.instance.id);

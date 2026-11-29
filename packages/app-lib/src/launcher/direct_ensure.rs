@@ -1107,12 +1107,21 @@ mod tests {
                 "org.lwjgl.lwjgl:lwjgl-platform:2.9.4-nightly-20150209:{classifier}"
             )
         );
+        let (expected_path_suffix, expected_sha1) =
+            match natives_os.as_str().unwrap() {
+                "linux" => ("natives-linux.jar", "aaa"),
+                "osx" => ("x-osx.jar", "bbb"),
+                "windows" => ("x-win.jar", "ccc"),
+                other => panic!("unexpected natives OS: {other}"),
+            };
         assert!(
             plan.destination
                 .to_string_lossy()
-                .ends_with(format!("{classifier}.jar").as_str())
+                .ends_with(expected_path_suffix),
+            "destination {:?} should end with {expected_path_suffix}",
+            plan.destination
         );
-        assert_eq!(plan.sha1.as_deref(), Some("aaa"));
+        assert_eq!(plan.sha1.as_deref(), Some(expected_sha1));
     }
 
     #[test]

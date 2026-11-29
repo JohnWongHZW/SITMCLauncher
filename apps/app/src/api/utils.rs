@@ -19,6 +19,7 @@ pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("utils")
         .invoke_handler(tauri::generate_handler![
             get_os,
+            is_windows_workstation,
             is_network_metered,
             should_disable_mouseover,
             highlight_in_folder,
@@ -28,8 +29,7 @@ pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
             export_launcher_logs,
             show_app_db_backups_folder,
             progress_bars_list,
-            get_opening_command,
-            get_minecraft_news
+            get_opening_command
         ])
         .build()
 }
@@ -52,6 +52,11 @@ pub fn get_os() -> OS {
     #[cfg(target_os = "macos")]
     let os = OS::MacOS;
     os
+}
+
+#[tauri::command]
+pub fn is_windows_workstation() -> bool {
+    theseus::is_windows_workstation()
 }
 
 #[tauri::command]
@@ -134,7 +139,8 @@ pub async fn export_error_logs(
     let archive = tokio::fs::File::create(&output_path).await?;
     let mut writer = ZipFileWriter::with_tokio(archive);
     let report = format!(
-        "Axolotl Launcher error report\nExported at: {}\n\nError:\n{}\n",
+        "{} error report\nExported at: {}\n\nError:\n{}\n",
+        theseus::brand::PRODUCT_NAME,
         chrono::Local::now().to_rfc3339(),
         error_message
     );
@@ -575,16 +581,6 @@ pub async fn get_opening_command() -> Result<Option<CommandPayload>> {
         return Ok(Some(handler::parse_command(&cmd).await?));
     }
     Ok(None)
-}
-
-#[tauri::command]
-pub async fn get_minecraft_news(
-    limit: Option<usize>,
-) -> Result<Vec<theseus::minecraft_news::MinecraftNewsItem>> {
-    Ok(
-        theseus::minecraft_news::get_minecraft_news(limit.unwrap_or(12))
-            .await?,
-    )
 }
 
 // helper function called when redirected by a weblink (ie: modrith://do-something) or when redirected by a .mrpack file (in which case its a filepath)

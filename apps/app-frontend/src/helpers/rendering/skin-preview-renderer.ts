@@ -1,11 +1,11 @@
 import { ClassicPlayerModel, SlimPlayerModel } from '@modrinth/assets'
-import { arrayBufferToBase64 } from '@modrinth/utils'
 import {
 	applyCapeTexture,
 	createTransparentTexture,
 	disposeCaches,
 	setupSkinModel,
 } from '@modrinth/ui/src/utils/webgl/skin-rendering'
+import { arrayBufferToBase64 } from '@modrinth/utils'
 import * as THREE from 'three'
 
 import type { Cape, Skin } from '../skins'

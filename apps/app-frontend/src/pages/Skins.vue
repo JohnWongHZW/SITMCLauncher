@@ -7,7 +7,6 @@ import {
 	LogInIcon,
 	RotateCounterClockwiseIcon,
 	SpinnerIcon,
-	XIcon,
 } from '@modrinth/assets'
 import {
 	ButtonStyled,
@@ -34,6 +33,7 @@ import EditSkinModal from '@/components/ui/skin/EditSkinModal.vue'
 import VirtualSkinSectionList from '@/components/ui/skin/VirtualSkinSectionList.vue'
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import { SitmcConfig } from '@/config'
+import { getSocietySignInMethod } from '@/helpers/accounts'
 import { check_reachable, get_default_user, users } from '@/helpers/auth'
 import type { RenderResult } from '@/helpers/rendering/batch-skin-renderer.ts'
 import { skinBlobUrlMap } from '@/helpers/rendering/batch-skin-renderer.ts'
@@ -155,8 +155,7 @@ const messages = defineMessages({
 	},
 	noSkinsDescription: {
 		id: 'app.skins.no-skins.description',
-		defaultMessage:
-			'Add a PNG below and it is uploaded to the skin site for this character.',
+		defaultMessage: 'Add a PNG below and it is uploaded to the skin site for this character.',
 	},
 	siteUnreachableTitle: {
 		id: 'app.skins.site-error.unreachable.title',
@@ -181,8 +180,7 @@ const messages = defineMessages({
 	},
 	siteTooManyChangesText: {
 		id: 'app.skins.site-error.too-many-changes.text',
-		defaultMessage:
-			'You are changing your skin too often. Wait a moment before trying again.',
+		defaultMessage: 'You are changing your skin too often. Wait a moment before trying again.',
 	},
 	siteAuthTitle: {
 		id: 'app.skins.site-error.auth.title',
@@ -243,6 +241,19 @@ const messages = defineMessages({
 		id: 'app.skins.open-library',
 		defaultMessage: 'Open the skin library',
 	},
+	classicSignInTitle: {
+		id: 'app.skins.classic-sign-in.title',
+		defaultMessage: 'Manage skins on the skin site',
+	},
+	classicSignInDescription: {
+		id: 'app.skins.classic-sign-in.description',
+		defaultMessage:
+			'You signed in with your account password. Manage your skins and capes on the SIT-Minecraft skin site, or sign in through your browser to manage them in the launcher.',
+	},
+	openSkinSite: {
+		id: 'app.skins.classic-sign-in.open-site',
+		defaultMessage: 'Open the SIT-Minecraft skin site',
+	},
 })
 
 const editSkinModal = useTemplateRef('editSkinModal')
@@ -266,12 +277,11 @@ const currentUser = ref(undefined)
 const currentUserId = ref<string | undefined>(undefined)
 const currentAccountType = ref<'microsoft' | 'offline' | 'yggdrasil' | undefined>(undefined)
 
-/** The society's own skin site answers its own launcher endpoints; nobody else does. */
-const isSocietySkinSite = computed(
-	() =>
-		currentAccountType.value === 'yggdrasil' &&
-		currentUser.value?.yggdrasil?.api_root === SitmcConfig.apiRoot,
+const societySignInMethod = computed(() =>
+	getSocietySignInMethod(currentUser.value, SitmcConfig.apiRoot),
 )
+const isSocietySkinSite = computed(() => societySignInMethod.value === 'browser')
+const isClassicSocietySession = computed(() => societySignInMethod.value === 'password')
 
 const username = computed(() => currentUser.value?.profile?.name ?? undefined)
 const selectedSkin = ref<Skin | null>(null)
@@ -359,8 +369,7 @@ const isSkinManagementReadOnly = computed(
 		!isSocietySkinSite.value &&
 		(currentAccountType.value === 'yggdrasil' ||
 			(currentAccountType.value !== 'offline' &&
-				(offline.value ||
-					(authServerQuery.isError.value && !authServerQuery.isLoading.value)))),
+				(offline.value || (authServerQuery.isError.value && !authServerQuery.isLoading.value)))),
 )
 const hasPendingSkinChange = computed(
 	() => !skinsMatch(selectedSkin.value, originalSelectedSkin.value),
@@ -439,10 +448,18 @@ async function deleteSkin() {
 }
 
 async function loadCapes() {
+	if (isClassicSocietySession.value) {
+		capes.value = []
+		return
+	}
+	const accountId = currentUserId.value
 	try {
-		capes.value = (await get_available_capes()) ?? []
+		const loadedCapes = (await get_available_capes()) ?? []
+		if (accountId !== currentUserId.value || isClassicSocietySession.value) return
+		capes.value = loadedCapes
 		console.info(`[skins] loaded ${capes.value.length} capes`)
 	} catch (error) {
+		if (accountId !== currentUserId.value || isClassicSocietySession.value) return
 		console.warn('[skins] failed to load capes', error)
 		if (currentUser.value && error instanceof Error) {
 			handleError(error)
@@ -451,13 +468,20 @@ async function loadCapes() {
 }
 
 async function loadSkins() {
+	if (isClassicSocietySession.value) {
+		skins.value = []
+		selectedSkin.value = null
+		originalSelectedSkin.value = null
+		return
+	}
+	const accountId = currentUserId.value
 	const startedAt = performance.now()
 	console.info('[skins] requesting the available skins')
 	try {
 		const loadedSkins = (await get_available_skins()) ?? []
+		if (accountId !== currentUserId.value || isClassicSocietySession.value) return
 		console.info(
 			`[skins] backend returned ${loadedSkins.length} skins in ${Math.round(performance.now() - startedAt)}ms`,
-			loadedSkins,
 		)
 		const loadedEquippedSkin = loadedSkins.find((s) => s.is_equipped)
 		const locallyKnownEquippedSkin =
@@ -478,10 +502,8 @@ async function loadSkins() {
 		generateSkinPreviews(skins.value, capes.value)
 		selectedSkin.value = skins.value.find((s) => s.is_equipped) ?? null
 		originalSelectedSkin.value = selectedSkin.value
-		console.info(
-			`[skins] showing ${skins.value.length} skins, equipped: ${selectedSkin.value?.texture_key ?? 'none'}`,
-		)
 	} catch (error) {
+		if (accountId !== currentUserId.value || isClassicSocietySession.value) return
 		console.warn('[skins] failed to load the available skins', error)
 		if (currentUser.value && error instanceof Error) {
 			handleError(error)
@@ -581,7 +603,11 @@ function describeSiteError(error: unknown): SiteErrorMessage {
 			text: formatMessage(messages.siteMissingText),
 		}
 	}
-	if (/\b(400|409|413|415|422)\b|validate_failed|file_too_large|invalid_(size|image|type|name)|wrong_texture_type|missing_(player|file|name|texture)/i.test(raw)) {
+	if (
+		/\b(400|409|413|415|422)\b|validate_failed|file_too_large|invalid_(size|image|type|name)|wrong_texture_type|missing_(player|file|name|texture)/i.test(
+			raw,
+		)
+	) {
 		return {
 			title: formatMessage(messages.siteRejectedTitle),
 			text: formatMessage(messages.siteRejectedText),
@@ -953,6 +979,10 @@ async function openSkinLibrary() {
 	await openUrl(SitmcConfig.skinLibraryUrl).catch((error) => handleError(error as Error))
 }
 
+async function openSkinSite() {
+	await openUrl(SitmcConfig.site).catch((error) => handleError(error as Error))
+}
+
 async function onAddSkinFileInputChange(e: Event) {
 	if (isSkinManagementReadOnly.value) return
 
@@ -1144,8 +1174,7 @@ async function checkUserChanges() {
 	}
 }
 
-await Promise.all([loadCapes(), loadCurrentUser()])
-await loadSkins()
+await refreshSelectedAccount()
 </script>
 
 <template>
@@ -1171,7 +1200,27 @@ await loadSkins()
 	/>
 
 	<div
-		v-if="currentUser"
+		v-if="isClassicSocietySession"
+		data-onboarding-id="skins-page"
+		class="box-border flex min-h-full items-center justify-center p-4"
+	>
+		<div class="flex w-full max-w-xl flex-col items-start gap-4 rounded-lg bg-bg-raised p-7">
+			<h1 class="m-0 text-2xl font-bold">
+				{{ formatMessage(messages.classicSignInTitle) }}
+			</h1>
+			<p class="m-0">
+				{{ formatMessage(messages.classicSignInDescription) }}
+			</p>
+			<ButtonStyled color="brand">
+				<button type="button" @click="openSkinSite">
+					<ExternalIcon />
+					{{ formatMessage(messages.openSkinSite) }}
+				</button>
+			</ButtonStyled>
+		</div>
+	</div>
+	<div
+		v-else-if="currentUser"
 		data-onboarding-id="skins-page"
 		class="skin-layout box-border min-h-full p-4"
 	>
@@ -1214,10 +1263,9 @@ await loadSkins()
 							<button
 								class="flex h-10 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-[14px] border-0 bg-brand px-4 py-2.5 text-base font-semibold leading-5 text-[rgba(0,0,0,0.9)] shadow-md transition-[filter,transform] duration-200 enabled:hover:brightness-[--hover-brightness] enabled:focus-visible:brightness-[--hover-brightness] enabled:active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 [&>svg]:size-5 [&>svg]:shrink-0"
 								:disabled="
-									isApplyingSkin ||
-									isSkinManagementReadOnly ||
-									isSkinManagementCoolingDown
+									isApplyingSkin || isSkinManagementReadOnly || isSkinManagementCoolingDown
 								"
+								:title="isSkinManagementCoolingDown ? cooldownHint : undefined"
 								@click="applySelectedSkin"
 							>
 								<SpinnerIcon v-if="isApplyingSkin" class="animate-spin" />
@@ -1253,10 +1301,7 @@ await loadSkins()
 				game's bundled skins.
 			-->
 			<div class="flex flex-col gap-4">
-				<div
-					v-if="showEmptyLibraryHint"
-					class="rounded-lg bg-bg-raised p-6 text-center shadow-lg"
-				>
+				<div v-if="showEmptyLibraryHint" class="rounded-lg bg-bg-raised p-6 text-center shadow-lg">
 					<h2 class="m-0 text-lg font-semibold text-contrast">
 						{{ emptyLibraryTitle }}
 					</h2>

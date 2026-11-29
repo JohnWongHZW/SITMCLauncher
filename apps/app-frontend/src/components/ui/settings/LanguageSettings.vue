@@ -1,20 +1,15 @@
 <script setup lang="ts">
-import { MonitorIcon } from '@modrinth/assets'
 import {
-	Admonition,
-	AutoLink,
 	Combobox,
 	type ComboboxOption,
 	commonSettingsMessages,
 	defineMessages,
-	IntlFormatted,
-	languageSelectorMessages,
 	LOCALES,
 	useVIntl,
 } from '@modrinth/ui'
 import { computed, ref } from 'vue'
 
-import { get, set } from '@/helpers/settings.ts'
+import { type AppLocale, isAppLocale, resolveAppLocale } from '@/helpers/app-locale'
 import i18n, {
 	getSystemResolvedLocale,
 	isFollowingSystemLocale,
@@ -24,35 +19,23 @@ import i18n, {
 import SettingsSaveStatus from './SettingsSaveStatus.vue'
 
 const { formatMessage } = useVIntl()
-
-/**
- * This launcher keeps only English and Simplified Chinese, so the switcher
- * offers exactly those two even though the shared list defines more locales.
- */
-const SELECTABLE_LOCALE_CODES = ['en-US', 'zh-CN']
-
-const selectableLocales = LOCALES.filter((locale) => SELECTABLE_LOCALE_CODES.includes(locale.code))
-
-const platform = computed(() => formatMessage(languageSelectorMessages.platformApp))
-
-const settings = ref(await get())
+const props = defineProps<{
+	locale: string | null
+	saveLanguage: (locale: AppLocale) => Promise<void>
+}>()
+const selectableLocales = LOCALES.filter((locale) => isAppLocale(locale.code))
 const $isChanging = ref(false)
 const saveStatus = ref<'idle' | 'saving' | 'saved' | 'error'>('idle')
-const retryLocale = ref<string | null>(null)
+const retry = ref<{ follow: boolean; locale: AppLocale } | null>(null)
 
 const messages = defineMessages({
 	systemLanguage: {
 		id: 'app.settings.language.system',
 		defaultMessage: 'System language',
 	},
-	systemLanguageDescription: {
-		id: 'app.settings.language.system.description',
-		defaultMessage: 'Follow the language of this device',
-	},
 	systemLanguageEnabledTooltip: {
 		id: 'app.settings.language.system.enabled-tooltip',
-		defaultMessage:
-			'Following this device. Open the language list or turn this off to pick manually.',
+		defaultMessage: 'Following this device. Choose a language from the list to set it manually.',
 	},
 	systemLanguageDisabledTooltip: {
 		id: 'app.settings.language.system.disabled-tooltip',
@@ -60,7 +43,7 @@ const messages = defineMessages({
 	},
 })
 
-const followSystem = ref(isFollowingSystemLocale(settings.value.locale))
+const followSystem = ref(isFollowingSystemLocale(props.locale))
 
 const systemResolvedLocale = computed(() => getSystemResolvedLocale())
 
@@ -77,7 +60,7 @@ const systemLocaleMeta = computed(() => {
 const selectedLocale = computed(() =>
 	followSystem.value
 		? systemResolvedLocale.value
-		: settings.value.locale || systemResolvedLocale.value,
+		: resolveAppLocale([props.locale ?? systemResolvedLocale.value]),
 )
 
 const systemToggleTooltip = computed(() =>
@@ -96,58 +79,38 @@ const localeOptions = computed<ComboboxOption<string>[]>(() =>
 	})),
 )
 
-async function persistLocale(follow: boolean, concreteLocale: string) {
-	const previousStoredLocale = settings.value.locale
-	const previousFollow = followSystem.value
-	const previousActiveLocale = i18n.global.locale.value
-
+async function persistLocale(follow: boolean, concreteLocale: AppLocale) {
+	if ($isChanging.value) return
 	$isChanging.value = true
 	saveStatus.value = 'saving'
-	retryLocale.value = null
+	retry.value = null
 
 	try {
+		await props.saveLanguage(concreteLocale)
 		setFollowSystemLocale(follow)
 		followSystem.value = follow
 		i18n.global.locale.value = concreteLocale
-		settings.value.locale = concreteLocale
-		await set(settings.value)
 		saveStatus.value = 'saved'
 	} catch {
-		setFollowSystemLocale(previousFollow)
-		followSystem.value = previousFollow
-		i18n.global.locale.value = previousActiveLocale
-		settings.value.locale = previousStoredLocale
-		retryLocale.value = follow ? 'system' : concreteLocale
+		retry.value = { follow, locale: concreteLocale }
 		saveStatus.value = 'error'
 	} finally {
 		$isChanging.value = false
 	}
 }
 
-async function unlockSystemLanguage() {
-	if (!followSystem.value || $isChanging.value) return
-	await persistLocale(false, settings.value.locale || systemResolvedLocale.value)
-}
-
 async function onLocaleChange(newLocale: string) {
-	if (!newLocale) return
+	if (!isAppLocale(newLocale)) return
 	// Selecting a concrete language always leaves system-follow mode.
 	await persistLocale(false, newLocale)
 }
 
 async function toggleFollowSystem() {
-	if ($isChanging.value) return
-	if (followSystem.value) {
-		await unlockSystemLanguage()
-		return
-	}
-	await persistLocale(true, systemResolvedLocale.value)
+	await persistLocale(!followSystem.value, systemResolvedLocale.value)
 }
 
 function retrySave() {
-	if (!retryLocale.value) return
-	if (retryLocale.value === 'system') void toggleFollowSystem()
-	else void onLocaleChange(retryLocale.value)
+	if (retry.value) void persistLocale(retry.value.follow, retry.value.locale)
 }
 </script>
 
@@ -164,25 +127,7 @@ function retrySave() {
 			<SettingsSaveStatus :status="saveStatus" :retry="retrySave" />
 		</header>
 		<div class="settings-page-card">
-			<Admonition type="warning">
-				{{ formatMessage(languageSelectorMessages.languageWarning, { platform }) }}
-			</Admonition>
-			<p class="settings-page-description">
-				<IntlFormatted
-					:message-id="languageSelectorMessages.languagesDescription"
-					:values="{ platform }"
-				>
-					<template #~crowdin-link="{ children }">
-						<AutoLink to="https://translate.modrinth.com">
-							<component :is="() => children" />
-						</AutoLink>
-					</template>
-				</IntlFormatted>
-			</p>
-			<div data-onboarding-id="settings-language-select" class="flex flex-col gap-1.5">
-				<label class="text-sm font-semibold text-contrast">
-					{{ formatMessage(commonSettingsMessages.language) }}
-				</label>
+			<div class="flex flex-col gap-1.5">
 				<div class="flex items-end gap-2">
 					<div class="min-w-0 flex-1">
 						<Combobox
@@ -190,10 +135,7 @@ function retrySave() {
 							:display-value="followSystem ? formatMessage(messages.systemLanguage) : undefined"
 							:options="localeOptions"
 							:disabled="$isChanging"
-							searchable
-							:search-placeholder="formatMessage(languageSelectorMessages.searchFieldPlaceholder)"
 							trigger-class="w-full"
-							@open="unlockSystemLanguage"
 							@update:model-value="onLocaleChange"
 						/>
 					</div>
@@ -208,7 +150,6 @@ function retrySave() {
 						:disabled="$isChanging"
 						@click="toggleFollowSystem"
 					>
-						<MonitorIcon class="size-4 shrink-0" />
 						<span>{{ formatMessage(messages.systemLanguage) }}</span>
 					</button>
 				</div>
@@ -237,13 +178,6 @@ function retrySave() {
 		var(--settings-card-border, color-mix(in srgb, var(--surface-4) 72%, transparent));
 	border-radius: var(--radius-md);
 	background: var(--surface-2);
-}
-
-.settings-page-description {
-	margin: 0;
-	color: var(--color-secondary);
-	font-size: 0.875rem;
-	line-height: 1.5;
 }
 
 .language-system-toggle {

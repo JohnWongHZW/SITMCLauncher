@@ -54,7 +54,7 @@ const LOG_COMPACTION_THRESHOLD: usize = 20;
 const MAX_LOG_DISPLAY_BYTES: usize = 2 * 1024 * 1024;
 const MAX_LOG_DISPLAY_LINE_BYTES: usize = 64 * 1024;
 const LOG_DISPLAY_TRUNCATION_MARKER: &str =
-    "\n… [log display truncated by Axolotl] …\n";
+    "\n… [log display truncated by SITMC Launcher] …\n";
 
 #[derive(Serialize, Debug)]
 pub struct LatestLogCursor {
@@ -890,16 +890,17 @@ mod tests {
 
         assert!(compacted.display_truncated);
         assert!(compacted.output.len() <= MAX_LOG_DISPLAY_BYTES);
-        assert!(compacted.output.contains("truncated by Axolotl"));
+        assert!(compacted.output.contains("truncated by SITMC Launcher"));
         assert!(compacted.output.is_char_boundary(compacted.output.len()));
     }
 
     #[test]
     fn display_compaction_bounds_many_distinct_lines() {
-        let log = (0..100_000)
-            .map(|index| format!("line-{index}\n"))
+        let log = (0..250_000)
+            .map(|index| format!("line-{index:06}\n"))
             .collect::<String>();
 
+        assert!(log.len() > MAX_LOG_DISPLAY_BYTES);
         let compacted = compact_log_for_display(&log);
 
         assert!(compacted.display_truncated);

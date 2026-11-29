@@ -5,9 +5,8 @@ export const AxolotlBrandConfig = Object.freeze({
 	shortProductName: 'SITMC',
 	societyName: '上海应用技术大学Minecraft社',
 	website: 'https://www.sitmc.club/',
-	repositoryUrl: 'https://github.com/SIT-Minecraft-Axolotl-Club/Axolotl',
-	// The AGPL LICENSE text only exists upstream; the society fork carries COPYING.md
-	// and the third-party attributions that the About page links to as well.
+	repositoryUrl: 'https://github.com/SIT-Minecraft-Axolotl-Club/SITMCLauncher',
+	// The desktop components carry GPL-3.0-only notices and third-party attributions.
 	upstreamRepositoryUrl: 'https://github.com/Mystic-Stars/Axolotl',
 	supportUrl: 'https://qm.qq.com/q/YTb3tqvyYE',
 	qqGroupNumber: '623697015',
@@ -24,7 +23,6 @@ export const AxolotlBrandConfig = Object.freeze({
 	capabilities: Object.freeze({
 		publicModrinthApi: true,
 		privateModrinthServices: false,
-		ghsTelemetry: false,
 	}),
 })
 

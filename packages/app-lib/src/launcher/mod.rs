@@ -219,7 +219,10 @@ pub fn parse_rule(
         let facts = [
             (features.is_demo_user, false),
             (features.has_custom_resolution, true),
-            (features.has_quick_plays_support, true),
+            // SITMC Launcher does not consume Minecraft's quick-play history
+            // JSON file; advertising support causes Mojang manifests to emit
+            // `--quickPlayPath ${quickPlayPath}` on every launch.
+            (features.has_quick_plays_support, false),
             (
                 features.is_quick_play_singleplayer,
                 matches!(quick_play_type, QuickPlayType::Singleplayer(_)),
@@ -418,7 +421,6 @@ async fn download_mojmaps_for_processor(
     let bytes = crate::util::fetch::fetch_official(
         download_url,
         Some(download_sha1),
-        None,
         None,
         &state.download_semaphore,
         &state.pool,
@@ -1227,8 +1229,11 @@ async fn install_minecraft_with_local_source(
         Some((std::path::PathBuf::from(bundled.path), true))
     } else {
         let installed = if let Some(reporter) = &reporter {
-            crate::api::jre::auto_install_java_with_reporter(key, reporter.clone())
-                .await
+            crate::api::jre::auto_install_java_with_reporter(
+                key,
+                reporter.clone(),
+            )
+            .await
         } else {
             crate::api::jre::auto_install_java_with_loading(key, true).await
         };
@@ -1237,9 +1242,12 @@ async fn install_minecraft_with_local_source(
             Ok(Some(path)) => Some((path, true)),
             Ok(None) | Err(_) => {
                 let fallback =
-                    crate::api::jre::find_compatible_java_for_version(key).await?;
+                    crate::api::jre::find_compatible_java_for_version(key)
+                        .await?;
                 match fallback {
-                    Some(java) => Some((std::path::PathBuf::from(java.path), true)),
+                    Some(java) => {
+                        Some((std::path::PathBuf::from(java.path), true))
+                    }
                     None => {
                         return Err(crate::ErrorKind::LauncherError(format!(
                             "Java {key} could not be installed, and no runtime already on this computer can run the instance"
@@ -1796,8 +1804,11 @@ mod game_version_metadata_tests {
         let path = temp.path().join("client.jar");
         let mut jar =
             zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-        jar.start_file("version.json", zip::write::SimpleFileOptions::default())
-            .unwrap();
+        jar.start_file(
+            "version.json",
+            zip::write::SimpleFileOptions::default(),
+        )
+        .unwrap();
         std::io::Write::write_all(
             &mut jar,
             br#"{"world_version": 3955, "protocol_version": 767}"#,
@@ -2249,7 +2260,8 @@ pub async fn launch_minecraft(
                 "Ignoring an instance's Java override: only the launcher's own runtime is used"
             );
             let key = required_java_major(&version_info);
-            match crate::api::jre::find_compatible_java_for_version(key).await? {
+            match crate::api::jre::find_compatible_java_for_version(key).await?
+            {
                 Some(java) => java,
                 None => {
                     return Err(crate::ErrorKind::LauncherError(format!(
@@ -2301,7 +2313,9 @@ pub async fn launch_minecraft(
             // this version is installed instead of failing the launch. This is
             // also the way back for a launch that failed earlier with a missing
             // Java: running it again installs what it needs.
-            match crate::api::jre::auto_install_java_with_loading(key, true).await? {
+            match crate::api::jre::auto_install_java_with_loading(key, true)
+                .await?
+            {
                 Some(path) => crate::api::jre::check_jre(path).await?,
                 None => {
                     return Err(crate::ErrorKind::LauncherError(format!(
@@ -2398,12 +2412,29 @@ pub async fn launch_minecraft(
 
     let settings = crate::state::Settings::get(&state.pool).await?;
 
+    let launch_java = PathBuf::from(&java_version.path);
+    #[cfg(target_os = "windows")]
+    let launch_java = if wrapper.is_none()
+        && launch_java
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("javaw.exe"))
+    {
+        // javaw can block on a modal dialog before Minecraft starts. The
+        // console executable reports JVM errors on stderr instead.
+        let console_java = launch_java.with_file_name("java.exe");
+        if console_java.is_file() {
+            console_java
+        } else {
+            launch_java
+        }
+    } else {
+        launch_java
+    };
+
     #[cfg(target_os = "windows")]
     if settings.auto_set_java_high_performance_mode {
-        if let Err(error) =
-            set_high_performance_gpu_preference(&java_version.path)
-        {
-            tracing::warn!(%error, java = %java_version.path, "Failed to set Java high-performance GPU preference");
+        if let Err(error) = set_high_performance_gpu_preference(&launch_java) {
+            tracing::warn!(%error, java = %launch_java.display(), "Failed to set Java high-performance GPU preference");
         }
 
         match std::env::current_exe() {
@@ -2467,7 +2498,18 @@ pub async fn launch_minecraft(
             command.arg(&java_version.path);
             command
         }
-        None => Command::new(&java_version.path),
+        None => {
+            let command = Command::new(&launch_java);
+            #[cfg(target_os = "windows")]
+            let command = {
+                let mut command = command;
+                command.creation_flags(
+                    windows::Win32::System::Threading::CREATE_NO_WINDOW.0,
+                );
+                command
+            };
+            command
+        }
     };
 
     let env_args = Vec::from(env_args);
@@ -2661,34 +2703,38 @@ pub async fn launch_minecraft(
         )?
     };
 
-    command.args(
-        args::get_jvm_arguments(
-            args.get(&d::minecraft::ArgumentType::Jvm)
-                .map(|x| x.as_slice()),
-            &natives_dir,
-            &launch_libraries_dir,
-            &launch_log_configs_dir,
-            &class_paths,
-            &main_class_path,
-            &version_jar,
-            effective_memory,
-            resolved_java_args.clone(),
-            &java_version.architecture,
-            &quick_play_type,
-            quick_play_version,
-            version_info
-                .logging
-                .as_ref()
-                .and_then(|x| x.get(&LoggingSide::Client)),
-            rpc_server.address(),
-        )?
-        .into_iter(),
-    );
+    let mut jvm_args = args::get_jvm_arguments(
+        args.get(&d::minecraft::ArgumentType::Jvm)
+            .map(|x| x.as_slice()),
+        &natives_dir,
+        &launch_libraries_dir,
+        &launch_log_configs_dir,
+        &class_paths,
+        &main_class_path,
+        &version_jar,
+        effective_memory,
+        resolved_java_args.clone(),
+        &java_version.architecture,
+        &quick_play_type,
+        quick_play_version,
+        version_info
+            .logging
+            .as_ref()
+            .and_then(|x| x.get(&LoggingSide::Client)),
+        rpc_server.address(),
+    )?;
     // Identify the launcher to Minecraft and mods consistently across every
-    // loader. Append these after profile-provided JVM arguments so custom
-    // arguments cannot accidentally replace the launcher's identity.
+    // loader without duplicating flags already emitted by the version manifest.
+    jvm_args.retain(|arg| {
+        !arg.starts_with("-Dminecraft.launcher.brand=")
+            && !arg.starts_with("-Dminecraft.launcher.version=")
+    });
+    command.args(jvm_args);
     command
-        .arg("-Dminecraft.launcher.brand=Axolotl Launcher")
+        .arg(format!(
+            "-Dminecraft.launcher.brand={}",
+            crate::brand::PRODUCT_NAME
+        ))
         .arg(format!(
             "-Dminecraft.launcher.version={}",
             env!("CARGO_PKG_VERSION")
@@ -2841,11 +2887,6 @@ pub async fn launch_minecraft(
     )
     .await?;
 
-    let _ = state
-        .discord_rpc
-        .set_activity(&format!("Playing {}", instance.name), true)
-        .await;
-
     // The launcher log must land where the game and log browser read it. The
     // resolved directory is PCL's PathIndie equivalent for direct links.
     let logs_folder = state.directories.game_logs_dir(&instance_path);
@@ -2966,10 +3007,12 @@ async fn audit_resource_packs(instance: &Instance, instance_dir: &Path) {
     }
 
     let mut message = String::new();
-    let repaired = repair_broken_resource_packs(instance, &audit, &mut message).await;
+    let repaired =
+        repair_broken_resource_packs(instance, &audit, &mut message).await;
     if repaired > 0
         && let Ok(recheck) =
-            resource_pack_audit::audit_instance_resource_packs(instance_dir).await
+            resource_pack_audit::audit_instance_resource_packs(instance_dir)
+                .await
     {
         audit = recheck;
     }
@@ -2983,7 +3026,8 @@ async fn audit_resource_packs(instance: &Instance, instance_dir: &Path) {
         );
     }
 
-    let quarantined = match resource_pack_audit::quarantine_broken_packs(&audit).await
+    let quarantined = match resource_pack_audit::quarantine_broken_packs(&audit)
+        .await
     {
         Ok(quarantined) => quarantined,
         Err(error) => {
@@ -3038,7 +3082,8 @@ async fn repair_broken_resource_packs(
         return 0;
     }
 
-    let repairs = match crate::install::repair_instance_files(instance, &paths).await
+    let repairs = match crate::install::repair_instance_files(instance, &paths)
+        .await
     {
         Ok(repairs) => repairs,
         Err(error) => {

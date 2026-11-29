@@ -286,20 +286,18 @@ pub(super) async fn refresh_credentials_with_oidc(
     exec: impl sqlx::Executor<'_, Database = Sqlite> + Copy,
 ) -> crate::Result<()> {
     let provider = provider_metadata().await?;
-    let tokens = match request_refreshed_tokens(
-        &provider,
-        &credentials.refresh_token,
-    )
-    .await
-    {
-        Ok(tokens) => tokens,
-        Err(error) => {
-            if matches!(&*error.raw, ErrorKind::CredentialsExpired { .. }) {
-                sign_out_dead_session(credentials, exec).await;
+    let tokens =
+        match request_refreshed_tokens(&provider, &credentials.refresh_token)
+            .await
+        {
+            Ok(tokens) => tokens,
+            Err(error) => {
+                if matches!(&*error.raw, ErrorKind::CredentialsExpired { .. }) {
+                    sign_out_dead_session(credentials, exec).await;
+                }
+                return Err(error);
             }
-            return Err(error);
-        }
-    };
+        };
 
     let lifetime = token_lifetime(&tokens);
     credentials.access_token = tokens.access_token.clone();
@@ -692,8 +690,7 @@ fn oauth_error_parts(body: &str) -> Option<(String, String)> {
 fn refused_session_detail(body: &str) -> Option<String> {
     let (code, detail) = oauth_error_parts(body)?;
 
-    matches!(code.as_str(), "invalid_grant" | "invalid_token")
-        .then_some(detail)
+    matches!(code.as_str(), "invalid_grant" | "invalid_token").then_some(detail)
 }
 
 /// Turns an OAuth failure into an error that says what to do about it.

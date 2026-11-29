@@ -1052,7 +1052,9 @@ pub(crate) mod servers_data {
         }
         .key();
         let mut entries = read_entries(instance_dir).await?;
-        if let Some(entry) = entries.iter_mut().find(|entry| entry.data.key() == key) {
+        if let Some(entry) =
+            entries.iter_mut().find(|entry| entry.data.key() == key)
+        {
             entry.data.ip = address.to_string();
             if entry.data.name.trim().is_empty() {
                 entry.data.name = name.to_string();
@@ -1175,7 +1177,8 @@ pub(crate) mod servers_data {
                         .get::<_, &str>("name")
                         .unwrap_or_default()
                         .to_string(),
-                    accept_textures: match compound.get::<_, &NbtTag>("acceptTextures")
+                    accept_textures: match compound
+                        .get::<_, &NbtTag>("acceptTextures")
                     {
                         Ok(NbtTag::Byte(value)) => Some(*value != 0),
                         _ => None,
@@ -1499,7 +1502,10 @@ mod tests {
         assert_eq!(servers[0].get::<_, &str>("icon").unwrap(), "AAAA");
         assert!(!servers[0].get::<_, bool>("hidden").unwrap_or(true));
         assert!(servers[1].get::<_, bool>("hidden").unwrap_or(false));
-        assert_eq!(servers[1].get::<_, &str>("ip").unwrap(), "play.example.com:25566");
+        assert_eq!(
+            servers[1].get::<_, &str>("ip").unwrap(),
+            "play.example.com:25566"
+        );
 
         // A second upsert of the same address updates in place instead of
         // appending a duplicate, which is what would otherwise accumulate a
@@ -1524,14 +1530,22 @@ mod tests {
         servers_data::upsert(instance, "mc.example.com", "Club", true)
             .await
             .unwrap();
-        let inserted =
-            servers_data::upsert(instance, "mc.example.com:25565", "Club", true)
-                .await
-                .unwrap();
+        let inserted = servers_data::upsert(
+            instance,
+            "mc.example.com:25565",
+            "Club",
+            true,
+        )
+        .await
+        .unwrap();
 
         assert!(!inserted);
-        let servers = servers_of(&read_raw_servers(&instance.join("servers.dat")));
+        let servers =
+            servers_of(&read_raw_servers(&instance.join("servers.dat")));
         assert_eq!(servers.len(), 1);
-        assert_eq!(servers[0].get::<_, &str>("ip").unwrap(), "mc.example.com:25565");
+        assert_eq!(
+            servers[0].get::<_, &str>("ip").unwrap(),
+            "mc.example.com:25565"
+        );
     }
 }

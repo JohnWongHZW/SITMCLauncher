@@ -124,7 +124,7 @@ pub(crate) async fn create_direct_link_instance(
     };
     let launch_overrides = InstanceLaunchOverrides::empty(instance_id.clone());
 
-    let mut tx = state.pool.begin().await?;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     instance_rows::insert_instance(&instance, &mut tx).await?;
     sqlx::query(
         "INSERT INTO instance_sync_preferences (instance_id, feature, enabled)
@@ -262,8 +262,8 @@ mod tests {
             instance_rows::get_instance_by_id(&instance.id, &state.pool)
                 .await?
                 .expect("instance row");
-        let canonical_root = minecraft.path().canonicalize()?;
-        let canonical_json = json_path.canonicalize()?;
+        let canonical_root = dunce::canonicalize(minecraft.path())?;
+        let canonical_json = dunce::canonicalize(&json_path)?;
         assert_eq!(stored.linked_launcher.as_deref(), Some("generic"));
         assert_eq!(
             stored.linked_launcher_root.as_deref(),

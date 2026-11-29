@@ -37,6 +37,8 @@ pub enum InstallContinuationState {
 pub struct InstallJobState {
     pub schema_version: u32,
     pub request: InstallRequest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub managed_pack: Option<ManagedPackInstall>,
     pub target: InstallTarget,
     pub cleanup: InstallCleanup,
     pub progress: InstallProgressState,
@@ -79,6 +81,7 @@ impl Clone for InstallJobState {
         Self {
             schema_version: self.schema_version,
             request: self.request.clone(),
+            managed_pack: self.managed_pack.clone(),
             target: self.target.clone(),
             cleanup: self.cleanup.clone(),
             progress: self.progress.clone(),
@@ -116,6 +119,7 @@ impl InstallJobState {
         Self {
             schema_version: 1,
             request,
+            managed_pack: None,
             target,
             cleanup,
             progress: InstallProgressState {
@@ -217,6 +221,12 @@ impl InstallJobState {
         self.progress.progress = progress;
         self.progress.details = details;
     }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct ManagedPackInstall {
+    pub server_instance_id: String,
+    pub revision: i64,
 }
 
 pub(crate) fn initial_phase_for_request(
@@ -486,7 +496,7 @@ mod tests {
         assert_eq!(summary.bytes_total, Some(300));
         let items = job.download_items();
         assert_eq!(items.len(), 3);
-        assert_eq!(items[0].status, DownloadItemStatus::Verifying);
+        assert_eq!(items[0].status, DownloadItemStatus::Completed);
         assert_eq!(items[0].attempt, Some(1));
         assert_eq!(items[0].max_attempts, Some(4));
         assert_eq!(
@@ -982,6 +992,10 @@ mod tests {
             instance_id: "deleted-instance".to_string(),
         });
         assert!(job.instance_deleted());
+        job.target = InstallTarget::NewInstance {
+            instance_id: Some("retried-instance".to_string()),
+        };
+        assert!(!job.instance_deleted());
     }
 
     #[test]
@@ -2426,11 +2440,19 @@ impl InstallJobState {
     }
 
     pub fn instance_deleted(&self) -> bool {
-        self.events.iter().any(|event| {
-            matches!(
-                event.kind,
-                InstallJobEventKind::TargetInstanceDeleted { .. }
-            )
+        let current = match &self.target {
+            InstallTarget::NewInstance { instance_id } => {
+                instance_id.as_deref()
+            }
+            InstallTarget::ExistingInstance { instance_id } => {
+                Some(instance_id.as_str())
+            }
+        };
+        self.events.iter().any(|event| match &event.kind {
+            InstallJobEventKind::TargetInstanceDeleted { instance_id } => {
+                current.is_none_or(|current| current == instance_id)
+            }
+            _ => false,
         })
     }
 
@@ -2498,6 +2520,7 @@ impl InstallJobState {
     fn download_items_from_events(&self) -> Vec<DownloadItemSnapshot> {
         let mut items = Vec::<DownloadItemSnapshot>::new();
         let mut indices = HashMap::<String, usize>::new();
+        let mut content_paths = std::collections::HashSet::<&str>::new();
         for event in &self.events {
             match &event.kind {
                 InstallJobEventKind::ContentFileQueued {
@@ -2505,6 +2528,7 @@ impl InstallJobState {
                     bytes_total,
                     max_attempts,
                 } => {
+                    content_paths.insert(path.as_str());
                     if let Some(item) = indices
                         .get(path)
                         .and_then(|&index| items.get_mut(index))
@@ -2585,6 +2609,7 @@ impl InstallJobState {
                     attempt,
                     max_attempts,
                 } => {
+                    content_paths.insert(path.as_str());
                     if let Some(item) = indices
                         .get(path)
                         .and_then(|&index| items.get_mut(index))
@@ -2665,10 +2690,16 @@ impl InstallJobState {
                         .get(path)
                         .and_then(|&index| items.get_mut(index))
                     {
-                        // Network transfer completion is not content
-                        // finalization. `ContentFileCompleted` is the event
-                        // that confirms verification and DB registration.
-                        item.status = DownloadItemStatus::Verifying;
+                        // For modpack/content files, network completion enters
+                        // verification until `ContentFileCompleted` confirms
+                        // integrity and DB registration. Non-content requests
+                        // (Java runtimes, Minecraft metadata/assets) finish
+                        // directly on request completion.
+                        item.status = if content_paths.contains(path.as_str()) {
+                            DownloadItemStatus::Verifying
+                        } else {
+                            DownloadItemStatus::Completed
+                        };
                         item.bytes_downloaded = *bytes;
                         item.bytes_total = item.bytes_total.or(Some(*bytes));
                     }

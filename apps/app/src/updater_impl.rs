@@ -19,12 +19,13 @@ use url::Url;
 /// updater fills in the target, the architecture and the installed version, and
 /// the service answers with the update document — or 204 when there is nothing
 /// newer to install.
-const UPDATE_SERVER_ENDPOINT: &str =
-    "https://skin.sitmc.club/api/launcher/update/{{target}}/{{arch}}/{{current_version}}";
+const UPDATE_SERVER_ENDPOINT: &str = "https://skin.sitmc.club/api/launcher/update/{{target}}/{{arch}}/{{current_version}}";
 /// Linux only: the apt catalog the .deb fallback reads.
-const UPDATE_SERVER_API: &str = "https://skin.sitmc.club/api/launcher/update/versions";
+const UPDATE_SERVER_API: &str =
+    "https://skin.sitmc.club/api/launcher/update/versions";
 /// Linux only: where the apt catalog's relative artifact paths are resolved.
-const UPDATE_SERVER_BASE: &str = "https://skin.sitmc.club/api/launcher/update/artifacts/";
+const UPDATE_SERVER_BASE: &str =
+    "https://skin.sitmc.club/api/launcher/update/artifacts/";
 
 // The updater plugin builds `Update` with no request timeout, so a stalled
 // connection would hang the download forever. Bound the whole download.

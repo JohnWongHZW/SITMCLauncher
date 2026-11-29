@@ -340,7 +340,7 @@ fn parse_jvm_argument(
                 .to_string_lossy(),
         )
         .replace("${classpath_separator}", classpath_separator(java_arch))
-        .replace("${launcher_name}", "theseus")
+        .replace("${launcher_name}", crate::brand::PRODUCT_NAME)
         .replace("${launcher_version}", env!("CARGO_PKG_VERSION"))
         .replace("${version_name}", version_name)
         .replace("${classpath}", class_paths))
@@ -529,6 +529,7 @@ fn parse_minecraft_argument(
         .replace("${version_type}", version_type.as_str())
         .replace("${resolution_width}", &resolution.0.to_string())
         .replace("${resolution_height}", &resolution.1.to_string())
+        .replace("${quickPlayPath}", "quickPlay/log.json")
         .replace(
             "${quickPlaySingleplayer}",
             match quick_play_type {
@@ -1022,5 +1023,80 @@ mod tests {
 
         assert!(class_paths.contains("lwjgl-glfw-3.3.3.jar"));
         assert!(class_paths.contains("lwjgl-glfw-3.3.3-natives-windows.jar"));
+    }
+
+    #[tokio::test]
+    async fn quick_play_path_placeholder_is_never_left_unsubstituted() {
+        let directory = tempfile::tempdir().unwrap();
+        let game_directory = directory.path().join("instance");
+        let assets_directory = directory.path().join("assets");
+        std::fs::create_dir_all(&game_directory).unwrap();
+        std::fs::create_dir_all(&assets_directory).unwrap();
+        let credentials = Credentials::offline("Player").unwrap();
+
+        let modern = vec![
+            Argument::Ruled {
+                rules: vec![daedalus::minecraft::Rule {
+                    action: daedalus::minecraft::RuleAction::Allow,
+                    os: None,
+                    features: Some(daedalus::minecraft::FeatureRule {
+                        is_demo_user: None,
+                        has_custom_resolution: None,
+                        has_quick_plays_support: Some(true),
+                        is_quick_play_singleplayer: None,
+                        is_quick_play_multiplayer: None,
+                        is_quick_play_realms: None,
+                    }),
+                }],
+                value: ArgumentValue::Many(vec![
+                    "--quickPlayPath".to_string(),
+                    "${quickPlayPath}".to_string(),
+                ]),
+            },
+            Argument::Normal("--quickPlayPath".to_string()),
+            Argument::Normal("${quickPlayPath}".to_string()),
+        ];
+
+        let parsed = get_minecraft_arguments(
+            Some(&modern),
+            None,
+            &credentials,
+            "26.2",
+            "26.2",
+            &game_directory,
+            &assets_directory,
+            &assets_directory,
+            &VersionType::Release,
+            WindowSize(854, 480),
+            "x86_64",
+            &QuickPlayType::None,
+            QuickPlayVersion::ASSUMED_MODERN,
+        )
+        .await
+        .unwrap();
+
+        assert!(parsed.iter().all(|arg| !arg.contains("${quickPlayPath}")));
+        assert_eq!(parsed, vec!["--quickPlayPath", "quickPlay/log.json"]);
+    }
+
+    #[test]
+    fn jvm_launcher_name_uses_sitmc_brand() {
+        let directory = tempfile::tempdir().unwrap();
+        let parsed = parse_jvm_argument(
+            "-Dminecraft.launcher.brand=${launcher_name}".to_string(),
+            directory.path(),
+            directory.path(),
+            "",
+            "26.2",
+            "x86_64",
+        )
+        .unwrap();
+        assert_eq!(
+            parsed,
+            format!(
+                "-Dminecraft.launcher.brand={}",
+                crate::brand::PRODUCT_NAME
+            )
+        );
     }
 }

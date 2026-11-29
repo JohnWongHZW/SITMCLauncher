@@ -23,7 +23,6 @@ import { computed, inject, ref } from 'vue'
 import { ChatIcon } from '@/assets/icons'
 import ModalWrapper from '@/components/ui/modal/ModalWrapper.vue'
 import { AxolotlBrandConfig } from '@/config'
-import { trackEvent } from '@/helpers/analytics'
 import { install_existing_instance } from '@/helpers/install'
 import { cancel_directory_change } from '@/helpers/settings.ts'
 import { exportErrorLogs } from '@/helpers/utils'
@@ -275,7 +274,6 @@ async function loginMinecraft() {
 	loadingMinecraft.value = true
 	try {
 		accountsCard?.value?.login?.()
-		await trackEvent('AccountLogIn', { source: 'ErrorModal' })
 		errorModal.value.hide()
 	} finally {
 		loadingMinecraft.value = false

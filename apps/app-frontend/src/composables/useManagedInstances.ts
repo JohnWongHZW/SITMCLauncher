@@ -15,7 +15,7 @@ import {
 	managed_sync,
 	managedOptionalActions,
 	managedRequiredActions,
-	refreshManagedInstanceIds,
+	updateRequiredManagedInstanceIds,
 } from '@/helpers/managed'
 import { compareSemanticVersions } from '@/helpers/version-compatibility'
 
@@ -56,9 +56,12 @@ const downloadsAllowed = ref(false)
  */
 const failedAt = new Map<string, number>()
 const RETRY_COOLDOWN_MS = 15 * 60 * 1000
+const FOCUS_SYNC_COOLDOWN_MS = 30 * 1000
 
 let inFlight: Promise<void | string | null> | null = null
+let inFlightForced = false
 let syncedThisSession = false
+let lastSyncedAt = 0
 
 const isBusy = computed(() => state.value === 'syncing' || state.value === 'updating')
 
@@ -103,9 +106,7 @@ const specsById = computed(() => {
 
 async function refreshRecords(): Promise<void> {
 	records.value = await managed_list()
-	// Keeps the "this instance belongs to the server" set in step with the
-	// records, so the instance menus never offer to delete a managed instance.
-	await refreshManagedInstanceIds()
+	updateRequiredManagedInstanceIds(records.value)
 }
 
 /**
@@ -149,14 +150,20 @@ const SYNC_INTERVAL_MS = 5 * 60 * 1000
 let syncTimer: ReturnType<typeof setInterval> | null = null
 let focusSyncAttached = false
 
+function syncOnForeground() {
+	if (Date.now() - lastSyncedAt < FOCUS_SYNC_COOLDOWN_MS) return
+	void syncNow()
+}
+
 function attachFocusSync() {
 	if (focusSyncAttached || typeof window === 'undefined') return
 	focusSyncAttached = true
 	// Coming back to the window is the moment a player is most likely to press
 	// launch, and the cheapest moment to make sure the revisions are current.
-	window.addEventListener('focus', () => void syncNow())
+	// Throttle rapid Alt-Tab focus/visibility bursts so the header does not flicker.
+	window.addEventListener('focus', syncOnForeground)
 	document.addEventListener('visibilitychange', () => {
-		if (document.visibilityState === 'visible') void syncNow()
+		if (document.visibilityState === 'visible') syncOnForeground()
 	})
 }
 
@@ -217,6 +224,7 @@ async function runSync(force = false): Promise<void> {
 	}
 
 	syncedThisSession = true
+	lastSyncedAt = Date.now()
 }
 
 /** Whether a failed instance may be attempted again yet. */
@@ -246,10 +254,16 @@ async function syncNow(force = false): Promise<void> {
 	if (!manifestUrl || state.value === 'unconfigured') return
 	startPeriodicSync()
 	if (inFlight) {
+		const alreadyForced = inFlightForced
 		await inFlight
-		return
+		// If the caller explicitly asked for a forced retry while a passive
+		// background sync was running, follow up instead of dropping the retry.
+		if (!force || alreadyForced || inFlight) {
+			return
+		}
 	}
 
+	inFlightForced = force
 	const run = runSync(force)
 		.catch(async (syncError) => {
 			error.value = describeFailure(syncError)
@@ -259,6 +273,7 @@ async function syncNow(force = false): Promise<void> {
 		.finally(() => {
 			updatingName.value = null
 			inFlight = null
+			inFlightForced = false
 		})
 	inFlight = run
 	await run
@@ -338,15 +353,28 @@ async function runOptionalInstall(action: ManagedInstanceAction): Promise<string
 
 	try {
 		const instanceId = await applyManagedInstanceAction(action)
-		action.instance_id = instanceId
-		action.applied_revision = action.spec.revision
-		action.action = 'current'
+		if (report.value) {
+			report.value = {
+				...report.value,
+				instances: report.value.instances.map((entry) =>
+					entry.spec.id === action.spec.id
+						? {
+								...entry,
+								instance_id: instanceId,
+								applied_revision: action.spec.revision,
+								action: 'current',
+							}
+						: entry,
+				),
+			}
+		}
 		await refreshRecords()
 		state.value = 'ready'
 		return instanceId
 	} catch (installError) {
 		error.value = describeFailure(installError)
 		state.value = 'error'
+		await refreshRecords().catch(() => {})
 		return null
 	}
 }

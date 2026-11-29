@@ -94,33 +94,18 @@ export interface ManagedInstanceRecord {
 /** Only pack format the launcher can install today. */
 export const MANAGED_PACK_KIND = 'mrpack'
 
-/**
- * Local instance ids the society server owns, from the last successful sync.
- *
- * The launcher refuses to delete a managed instance in its own instance layer as
- * well, so this is only what keeps the action out of the menus; a stale set can
- * therefore never delete anything, it can only show an action that fails.
- */
-const managedInstanceIds = ref<Set<string>>(new Set())
+const requiredManagedInstanceIds = ref<Set<string>>(new Set())
 
-/** Re-reads the managed instance ids. Safe to call before any sync. */
-export async function refreshManagedInstanceIds(): Promise<Set<string>> {
-	try {
-		const records = await managed_list()
-		managedInstanceIds.value = new Set(
-			records.map((record) => record.instance_id).filter((id) => id.length > 0),
-		)
-	} catch {
-		// Offline, or the launcher never synced: keep whatever was known last.
-	}
-
-	return managedInstanceIds.value
+export function updateRequiredManagedInstanceIds(records: ManagedInstanceRecord[]): void {
+	requiredManagedInstanceIds.value = new Set(
+		records
+			.filter((record) => record.required && !record.retired && record.instance_id)
+			.map((record) => record.instance_id),
+	)
 }
 
-/** Whether a local instance is owned by the society server, per the last sync. */
-export function isManagedInstance(instanceId: string | null | undefined): boolean {
-	if (!instanceId) return false
-	return managedInstanceIds.value.has(instanceId)
+export function isRequiredManagedInstance(instanceId: string): boolean {
+	return requiredManagedInstanceIds.value.has(instanceId)
 }
 
 export async function managed_fetch_manifest(manifestUrl: string) {
@@ -242,7 +227,11 @@ export async function applyManagedInstanceAction(action: ManagedInstanceAction):
 		return instanceId
 	}
 
-	const job = await install_create_modpack_instance(location, { name: spec.name })
+	const job = await install_create_modpack_instance(
+		location,
+		{ name: spec.name },
+		{ server_instance_id: spec.id, revision: spec.revision },
+	)
 	const settled = await wait_for_install_job(job.job_id)
 	const instanceId = installJobInstanceId(settled)
 	if (!instanceId) {

@@ -46,11 +46,13 @@ pub(super) async fn install_pack(
             let context = if let Some(path) = path {
                 InstallErrorContext::new("read local modpack file")
                     .source_path(path.display().to_string())
+                    .build()
             } else {
                 InstallErrorContext::new("download modpack file")
                     .urls(url.iter().cloned().collect())
+                    .build()
             };
-            reporter.set_context(context.build()).await?;
+            reporter.set_context(context).await?;
             let path = location.resolve_pack_path(reporter.clone()).await?;
             match detect_and_install_local_pack(
                 path,

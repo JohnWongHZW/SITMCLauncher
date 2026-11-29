@@ -25,7 +25,7 @@ pub(crate) async fn replace_instance_loader_components(
 ) -> crate::Result<()> {
     let (loader, loader_version) =
         crate::state::project_loader_components(components)?;
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     loader_component_rows::replace_loader_components(
         instance_id,
         components,
@@ -81,7 +81,7 @@ pub(crate) async fn set_applied_content_set_loader_version(
     pool: &SqlitePool,
 ) -> crate::Result<()> {
     let modified = Utc::now().timestamp();
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
 
     sqlx::query!(
         "
@@ -114,7 +114,7 @@ pub(crate) async fn set_applied_content_set_protocol_version(
 ) -> crate::Result<()> {
     let protocol_version = protocol_version.map(i64::from);
     let modified = Utc::now().timestamp();
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
 
     sqlx::query!(
         "

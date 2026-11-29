@@ -273,7 +273,7 @@
 						{{ formatMessage(commonMessages.cancelButton) }}
 					</button>
 				</ButtonStyled>
-				<ButtonStyled color="brand">
+				<ButtonStyled v-if="!hideSearchCompat" color="brand">
 					<button @click="handleSearchCompat">
 						<SearchIcon class="size-4" />
 						{{ formatMessage(messages.searchCompatButton) }}
@@ -480,6 +480,7 @@ const props = withDefaults(
 		actionDisabledTooltip?: string
 		/** When set in incompatibility-warning mode, adds a "Find compatible version" button */
 		searchHref?: string
+		hideSearchCompat?: boolean
 	}>(),
 	{
 		projectType: undefined,
@@ -494,6 +495,7 @@ const props = withDefaults(
 		actionDisabled: false,
 		actionDisabledTooltip: undefined,
 		searchHref: undefined,
+		hideSearchCompat: false,
 	},
 )
 

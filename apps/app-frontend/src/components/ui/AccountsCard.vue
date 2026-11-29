@@ -174,7 +174,6 @@ import SitmcLoginGate from '@/components/ui/login/SitmcLoginGate.vue'
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import { SitmcConfig } from '@/config'
 import { compareMinecraftAccounts } from '@/helpers/accounts'
-import { trackEvent } from '@/helpers/analytics'
 import { get_default_user, remove_user, set_default_user, users } from '@/helpers/auth'
 import { process_listener } from '@/helpers/events'
 import { getPlayerHeadUrl } from '@/helpers/rendering/batch-skin-renderer.ts'
@@ -511,7 +510,6 @@ async function onSitmcLoginComplete() {
 	try {
 		await refreshValues()
 		notifyAccountChange()
-		trackEvent('AccountLogIn')
 	} catch (error) {
 		handleError(error as Error)
 	} finally {
@@ -535,7 +533,6 @@ async function logout(account: MinecraftCredential) {
 	} else {
 		notifyAccountChange()
 	}
-	trackEvent('AccountLogOut')
 }
 
 async function copyAccountUuid(account: MinecraftCredential) {

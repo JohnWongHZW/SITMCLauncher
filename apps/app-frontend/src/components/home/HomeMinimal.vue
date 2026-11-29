@@ -4,7 +4,7 @@ import {
 	GameIcon,
 	ListIcon,
 	PlayIcon,
-	PlusIcon,
+	RefreshCwIcon,
 	SpinnerIcon,
 	StopCircleIcon,
 	TimerIcon,
@@ -25,7 +25,6 @@ import HomeGreeting from '@/components/home/HomeGreeting.vue'
 import InstanceIcon from '@/components/ui/InstanceIcon.vue'
 import { useMinecraftLaunchError } from '@/composables/useMinecraftLaunchError'
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
-import { trackEvent } from '@/helpers/analytics'
 import { process_listener } from '@/helpers/events'
 import { install_existing_instance, install_pack_to_existing_instance } from '@/helpers/install'
 import { kill, run } from '@/helpers/instance'
@@ -37,11 +36,13 @@ const props = defineProps<{
 	instances: GameInstance[]
 	selectedInstanceId?: string | null
 	playerName?: string | null
+	catalogConfigured: boolean
+	syncingCatalog: boolean
 }>()
 
 const emit = defineEmits<{
 	choose: []
-	create: []
+	refreshCatalog: []
 }>()
 
 const { formatMessage } = useVIntl()
@@ -58,10 +59,6 @@ const messages = defineMessages({
 	changeInstance: {
 		id: 'app.home.minimal.change-instance',
 		defaultMessage: 'Change Home instance',
-	},
-	createInstance: {
-		id: 'app.home.instances.create',
-		defaultMessage: 'Create instance',
 	},
 	noInstances: {
 		id: 'app.home.instances.empty',
@@ -91,6 +88,7 @@ const selectedInstance = computed(() =>
 const running = ref(false)
 const loading = ref(false)
 const currentEvent = ref<string | null>(null)
+let processRequest = 0
 const installed = computed(() => selectedInstance.value?.install_stage === 'installed')
 const installing = computed(
 	() => selectedInstance.value?.install_stage.includes('installing') ?? false,
@@ -107,16 +105,21 @@ const lastPlayed = computed(() => {
 })
 
 async function refreshProcessState() {
-	if (!selectedInstance.value) {
+	const request = ++processRequest
+	const instanceId = selectedInstance.value?.id
+	if (!instanceId) {
 		running.value = false
 		return
 	}
 
-	const processes = await get_by_instance_id(selectedInstance.value.id).catch((error) => {
-		handleError(error)
-		return []
-	})
-	running.value = processes.length > 0
+	try {
+		const processes = await get_by_instance_id(instanceId)
+		if (request === processRequest && selectedInstance.value?.id === instanceId) {
+			running.value = processes.length > 0
+		}
+	} catch (error) {
+		if (request === processRequest && selectedInstance.value?.id === instanceId) handleError(error)
+	}
 }
 
 async function playInstance() {
@@ -126,11 +129,6 @@ async function playInstance() {
 	loading.value = true
 	try {
 		await run(instance.id)
-		trackEvent('InstanceStart', {
-			loader: instance.loader,
-			game_version: instance.game_version,
-			source: 'HomeMinimal',
-		})
 	} catch (error) {
 		const handled = await handleMinecraftLaunchError(error, {
 			instance_id: instance.id,
@@ -148,12 +146,7 @@ async function stopInstance() {
 	if (!instance) return
 
 	await kill(instance.id).catch(handleError)
-	running.value = false
-	trackEvent('InstanceStop', {
-		loader: instance.loader,
-		game_version: instance.game_version,
-		source: 'HomeMinimal',
-	})
+	if (selectedInstance.value?.id === instance.id) await refreshProcessState()
 }
 
 async function installInstance() {
@@ -184,9 +177,10 @@ async function installInstance() {
 }
 
 watch(
-	() => props.selectedInstanceId,
+	() => selectedInstance.value?.id,
 	() => {
 		currentEvent.value = null
+		running.value = false
 		void refreshProcessState()
 	},
 )
@@ -196,11 +190,16 @@ await refreshProcessState()
 const unlistenProcess = await process_listener((event: { instance_id: string; event: string }) => {
 	if (event.instance_id !== selectedInstance.value?.id) return
 	currentEvent.value = event.event
-	if (event.event === 'finished') running.value = false
-	else void refreshProcessState()
+	if (event.event === 'finished') {
+		processRequest++
+		running.value = false
+	} else {
+		void refreshProcessState()
+	}
 })
 
 onUnmounted(() => {
+	processRequest++
 	unlistenProcess()
 })
 </script>
@@ -208,7 +207,7 @@ onUnmounted(() => {
 <template>
 	<section
 		data-onboarding-id="home-instances"
-		class="minimal-home-stage flex min-w-0 items-center justify-center px-6 pb-14 pt-8"
+		class="flex min-w-0 grow items-center justify-center px-6 pb-14 pt-8"
 	>
 		<div class="flex w-full max-w-3xl flex-col items-center text-center">
 			<HomeGreeting :player-name="playerName" variant="minimal" />
@@ -313,14 +312,18 @@ onUnmounted(() => {
 								}}
 							</h2>
 						</div>
-						<ButtonStyled color="brand" size="large">
+						<ButtonStyled
+							v-if="instances.length > 0 || catalogConfigured"
+							color="brand"
+							size="large"
+						>
 							<button v-if="instances.length > 0" @click="emit('choose')">
 								<ListIcon aria-hidden="true" />
 								{{ formatMessage(messages.chooseInstance) }}
 							</button>
-							<button v-else @click="emit('create')">
-								<PlusIcon aria-hidden="true" />
-								{{ formatMessage(messages.createInstance) }}
+							<button v-else :disabled="syncingCatalog" @click="emit('refreshCatalog')">
+								<RefreshCwIcon :class="{ 'animate-spin': syncingCatalog }" aria-hidden="true" />
+								{{ formatMessage(commonMessages.refreshButton) }}
 							</button>
 						</ButtonStyled>
 					</div>
@@ -329,9 +332,3 @@ onUnmounted(() => {
 		</div>
 	</section>
 </template>
-
-<style scoped>
-.minimal-home-stage {
-	min-height: calc(100vh - var(--top-bar-height) - 4rem);
-}
-</style>

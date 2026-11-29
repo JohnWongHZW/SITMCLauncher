@@ -1,5 +1,6 @@
 preserve_hierarchy: true
 commit_message: '[ci skip]'
+export_languages: [zh-CN]
 
 files:
   - source: /apps/app-frontend/src/locales/en-US/*.json

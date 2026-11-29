@@ -21,10 +21,10 @@ use std::time::{Duration, Instant};
 use tokio::sync::Mutex as AsyncMutex;
 use url::Url;
 
+use crate::ErrorKind;
 use crate::sitmc;
 use crate::state::{Credentials, MinecraftSkinVariant};
 use crate::util::fetch::INSECURE_REQWEST_CLIENT;
-use crate::ErrorKind;
 
 use super::{Cape, Skin, SkinSource};
 
@@ -89,7 +89,11 @@ impl SiteTextureView {
             .map(Arc::new)
     }
 
-    fn into_skin(self, equipped: bool, cape_id: Option<uuid::Uuid>) -> Option<Skin> {
+    fn into_skin(
+        self,
+        equipped: bool,
+        cape_id: Option<uuid::Uuid>,
+    ) -> Option<Skin> {
         let texture_key = Arc::from(self.tid.to_string());
         let name = Arc::from(self.name.as_str());
         let variant = self.variant();
@@ -171,14 +175,21 @@ static CACHE: Mutex<Option<(String, Instant, SiteSkins)>> = Mutex::new(None);
 /// A listing already on its way to the site, so the cape and skin readers that
 /// both run while a page mounts share one request instead of spending the
 /// account's throttle budget twice.
-static IN_FLIGHT: LazyLock<AsyncMutex<Option<(String, tokio::sync::broadcast::Sender<Result<SiteSkins, String>>)>>> =
-    LazyLock::new(|| AsyncMutex::new(None));
+static IN_FLIGHT: LazyLock<
+    AsyncMutex<
+        Option<(
+            String,
+            tokio::sync::broadcast::Sender<Result<SiteSkins, String>>,
+        )>,
+    >,
+> = LazyLock::new(|| AsyncMutex::new(None));
 
 fn cached_skins(player_name: &str) -> Option<SiteSkins> {
     let guard = CACHE.lock().ok()?;
     let (name, fetched_at, skins) = guard.as_ref()?;
 
-    (name == player_name && fetched_at.elapsed() < CACHE_TTL).then(|| skins.clone())
+    (name == player_name && fetched_at.elapsed() < CACHE_TTL)
+        .then(|| skins.clone())
 }
 
 fn store_skins(player_name: &str, skins: &SiteSkins) {
@@ -339,8 +350,10 @@ async fn list_skins(
         return Err(error);
     }
     let body: SiteSkinsResponse = response.json().await.map_err(|error| {
-        ErrorKind::OtherError(format!("Skin site returned invalid JSON: {error}"))
-            .as_error()
+        ErrorKind::OtherError(format!(
+            "Skin site returned invalid JSON: {error}"
+        ))
+        .as_error()
     })?;
 
     let cape_tid = body.player.cape.as_ref().map(|cape| cape.tid);
@@ -368,7 +381,14 @@ async fn list_skins(
         .filter_map(|texture| {
             let equipped = !found_equipped && Some(texture.tid) == skin_tid;
             found_equipped |= equipped;
-            texture.into_skin(equipped, if equipped { cape_tid.map(cape_id) } else { None })
+            texture.into_skin(
+                equipped,
+                if equipped {
+                    cape_tid.map(cape_id)
+                } else {
+                    None
+                },
+            )
         })
         .collect::<Vec<_>>();
 
@@ -413,7 +433,9 @@ pub async fn upload_skin(
     let token = access_token(credentials)?.to_string();
     let texture_type = match variant {
         MinecraftSkinVariant::Slim => "alex",
-        MinecraftSkinVariant::Classic | MinecraftSkinVariant::Unknown => "steve",
+        MinecraftSkinVariant::Classic | MinecraftSkinVariant::Unknown => {
+            "steve"
+        }
     };
     let response = bounded(
         INSECURE_REQWEST_CLIENT
@@ -433,8 +455,10 @@ pub async fn upload_skin(
         return Err(site_error(response).await);
     }
     let body: SiteUploadResponse = response.json().await.map_err(|error| {
-        ErrorKind::OtherError(format!("Skin site returned invalid JSON: {error}"))
-            .as_error()
+        ErrorKind::OtherError(format!(
+            "Skin site returned invalid JSON: {error}"
+        ))
+        .as_error()
     })?;
     // a new texture belongs in the next listing
     invalidate_skins();
@@ -483,7 +507,11 @@ pub struct UploadedSkin {
 }
 
 impl UploadedSkin {
-    pub fn into_skin(self, equipped: bool, cape_id: Option<uuid::Uuid>) -> Option<Skin> {
+    pub fn into_skin(
+        self,
+        equipped: bool,
+        cape_id: Option<uuid::Uuid>,
+    ) -> Option<Skin> {
         Some(Skin {
             texture_key: Arc::from(self.tid.to_string()),
             name: Some(Arc::from(self.name.as_str())),
@@ -575,7 +603,9 @@ mod tests {
             let cape = Cape {
                 id: cape_id(tid),
                 name: Arc::from("Cape"),
-                texture: Arc::new(Url::parse("https://skin.sitmc.club/textures/x").unwrap()),
+                texture: Arc::new(
+                    Url::parse("https://skin.sitmc.club/textures/x").unwrap(),
+                ),
                 is_equipped: true,
             };
             assert_eq!(cape_texture_id(&cape), Some(tid));

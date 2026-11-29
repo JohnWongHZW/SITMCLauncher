@@ -147,7 +147,7 @@ pub async fn login<R: Runtime>(
             },
         )?),
     )
-    .title("Sign into Axolotl Launcher")
+    .title(format!("Sign into {}", theseus::brand::PRODUCT_NAME))
     .always_on_top(true)
     .center()
     .initialization_script(help_bar_script)

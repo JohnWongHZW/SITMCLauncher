@@ -34,7 +34,6 @@ dashmap = { workspace = true, features = ["serde"] }
 data-url = { workspace = true }
 derive_more = { workspace = true, features = ["display"] }
 dirs = { workspace = true }
-discord-rich-presence = { workspace = true }
 dunce = { workspace = true }
 either = { workspace = true }
 encoding_rs = { workspace = true }
@@ -53,7 +52,6 @@ indicatif = { workspace = true, optional = true }
 itertools = { workspace = true }
 jsonwebtoken = { workspace = true }
 keyring = { workspace = true }
-local-ip-address = { workspace = true }
 md5 = { workspace = true }
 modrinth-content-management = { workspace = true }
 notify = { workspace = true }
@@ -64,7 +62,6 @@ paste = { workspace = true }
 path-util = { workspace = true }
 phf = { workspace = true }
 png = { workspace = true }
-portable-pty = { workspace = true }
 quartz_nbt = { workspace = true, features = ["serde"] }
 quick-xml = { workspace = true, features = ["async-tokio", "serialize"] }
 rand = { workspace = true }

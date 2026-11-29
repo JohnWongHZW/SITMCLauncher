@@ -7,7 +7,6 @@ import { resolveBreadcrumbLabel } from '../../helpers/breadcrumb-label.ts'
 const localeFiles = {
 	'en-US': '../../locales/en-US/index.json',
 	'zh-CN': '../../locales/zh-CN/index.json',
-	'zh-TW': '../../locales/zh-TW/index.json',
 } as const
 
 const localeMessages = Object.fromEntries(
@@ -34,8 +33,6 @@ test('upgrade breadcrumb reuses localized Upgrade instance message at runtime', 
 	assert.equal(resolve(), 'Upgrade instance')
 	locale = 'zh-CN'
 	assert.equal(resolve(), '升级实例')
-	locale = 'zh-TW'
-	assert.equal(resolve(), '升級實例')
 })
 
 test('screenshots breadcrumb resolves through the active locale', () => {

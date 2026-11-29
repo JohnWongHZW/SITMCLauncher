@@ -19,8 +19,10 @@ use std::time::{Duration, Instant};
 /// Open platform endpoints used to authenticate the component.
 const APP_ACCESS_TOKEN_URL: &str =
     "https://open.feishu.cn/open-apis/auth/v3/app_access_token/internal";
-const JSAPI_TICKET_URL: &str = "https://open.feishu.cn/open-apis/jssdk/ticket/get";
-const WIKI_NODE_URL: &str = "https://open.feishu.cn/open-apis/wiki/v2/spaces/get_node";
+const JSAPI_TICKET_URL: &str =
+    "https://open.feishu.cn/open-apis/jssdk/ticket/get";
+const WIKI_NODE_URL: &str =
+    "https://open.feishu.cn/open-apis/wiki/v2/spaces/get_node";
 
 /// Application the society registered for the launcher.
 ///
@@ -97,7 +99,9 @@ pub struct FeishuDocumentRef {
 /// fresh one from the cached ticket; the ticket itself is only re-fetched once
 /// per two hours.
 #[tracing::instrument(skip(app))]
-pub async fn component_auth(app: &FeishuApp) -> crate::Result<FeishuComponentAuth> {
+pub async fn component_auth(
+    app: &FeishuApp,
+) -> crate::Result<FeishuComponentAuth> {
     let ticket = cached_ticket(app).await?;
     let timestamp = chrono::Utc::now().timestamp_millis();
     let nonce_str = nonce();
@@ -376,7 +380,9 @@ mod tests {
             Some(("docx", "Abc123".to_string()))
         );
         assert_eq!(
-            feishu_token("https://sit-minecraft.feishu.cn/wiki/BlvtwrH8diexAtklJg8cntwmnwc?from=x"),
+            feishu_token(
+                "https://sit-minecraft.feishu.cn/wiki/BlvtwrH8diexAtklJg8cntwmnwc?from=x"
+            ),
             Some(("wiki", "BlvtwrH8diexAtklJg8cntwmnwc".to_string()))
         );
     }
@@ -390,8 +396,9 @@ mod tests {
 
     #[test]
     fn the_signature_is_a_sha1_of_the_documented_string() {
-        let signature =
-            format!("jsapi_ticket=t&noncestr=n&timestamp=1&url={DEFAULT_SIGNED_URL}");
+        let signature = format!(
+            "jsapi_ticket=t&noncestr=n&timestamp=1&url={DEFAULT_SIGNED_URL}"
+        );
         assert_eq!(Sha1::from(signature.as_bytes()).hexdigest().len(), 40);
     }
 }

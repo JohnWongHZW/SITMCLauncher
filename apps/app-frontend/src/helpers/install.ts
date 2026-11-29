@@ -358,10 +358,12 @@ export async function install_create_instance(request: InstallCreateInstanceRequ
 export async function install_create_modpack_instance(
 	location: CreatePackLocation,
 	postInstallEdit?: InstallPostInstallEdit | null,
+	managed?: { server_instance_id: string; revision: number },
 ) {
 	return await invoke<InstallJobSnapshot>('plugin:install|install_create_modpack_instance', {
 		location,
 		postInstallEdit,
+		managed,
 	})
 }
 

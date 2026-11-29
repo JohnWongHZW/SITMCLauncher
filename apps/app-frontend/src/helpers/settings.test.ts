@@ -8,12 +8,10 @@ import {
 	setLastBrowseContentProjectType,
 } from './browse-display-mode.ts'
 import { getLastLibraryDisplayMode, setLastLibraryDisplayMode } from './library-display-mode.ts'
-import { getSidebarExpanded, setSidebarExpanded } from './sidebar-state.ts'
 
 const storageKey = 'axolotl-browse-content-display-mode'
 const projectTypeStorageKey = 'axolotl-browse-content-project-type'
 const libraryDisplayModeStorageKey = 'axolotl-library-display-mode'
-const sidebarStorageKey = 'axolotl-right-sidebar-expanded'
 const originalStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
 
 function installMemoryStorage() {
@@ -85,25 +83,6 @@ test('library display mode persists cards and falls back to the standard grid', 
 
 		values.set(libraryDisplayModeStorageKey, 'invalid')
 		assert.equal(getLastLibraryDisplayMode(), 'standard')
-	} finally {
-		restoreStorage()
-	}
-})
-
-test('right sidebar expansion persists and defaults to expanded', () => {
-	const values = installMemoryStorage()
-
-	try {
-		assert.equal(getSidebarExpanded(), true)
-
-		setSidebarExpanded(false)
-		assert.equal(getSidebarExpanded(), false)
-
-		setSidebarExpanded(true)
-		assert.equal(getSidebarExpanded(), true)
-
-		values.set(sidebarStorageKey, 'invalid')
-		assert.equal(getSidebarExpanded(), true)
 	} finally {
 		restoreStorage()
 	}

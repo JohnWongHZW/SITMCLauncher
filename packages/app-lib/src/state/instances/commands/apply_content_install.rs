@@ -18,8 +18,8 @@ use crate::state::{
     ModrinthVersionId, ProjectType, State, Version, cache_file_hash,
 };
 use crate::util::fetch::{
-    self, ContentValidation, DownloadMeta, DownloadReason, DownloadRequest,
-    Integrity, ResourceClass, download_to_path,
+    self, ContentValidation, DownloadReason, DownloadRequest, Integrity,
+    ResourceClass, download_to_path,
 };
 use crate::util::io;
 use crate::util::io::io_error_with_lock_info;
@@ -576,7 +576,7 @@ pub(crate) async fn persist_resolved_plan_dependency_edges(
         .chain(plan.dependencies.iter())
         .collect::<Vec<_>>();
 
-    let mut tx = state.pool.begin().await?;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     for (index, dependency) in plan.dependencies.iter().enumerate() {
         let Some(parent) = dependency
             .dependent_on_version_id
@@ -863,24 +863,17 @@ pub(crate) async fn download_project_version_with_reporter(
 async fn download_project_version_with_reporting(
     instance_id: &str,
     version_id: &str,
-    reason: DownloadReason,
-    dependent_on_version_id: Option<String>,
+    _reason: DownloadReason,
+    _dependent_on_version_id: Option<String>,
     progress: Option<ResolvedContentDownloadProgress>,
     reporter: Option<crate::install::InstallProgressReporter>,
     state: &State,
 ) -> crate::Result<DownloadedProjectVersion> {
-    let prepared = prepare_version_download(
-        instance_id,
-        version_id,
-        reason,
-        dependent_on_version_id,
-        state,
-    )
-    .await?;
+    let prepared =
+        prepare_version_download(instance_id, version_id, state).await?;
     let mut request =
         DownloadRequest::new(&prepared.url, ResourceClass::Modrinth)
-            .with_integrity(prepared.integrity)
-            .with_download_meta(prepared.download_meta);
+            .with_integrity(prepared.integrity);
     let tracking_reporter = progress
         .as_ref()
         .map(|progress| progress.reporter.clone())
@@ -975,7 +968,6 @@ async fn download_project_version_with_reporting(
 struct PreparedVersionDownload {
     url: String,
     path: PathBuf,
-    download_meta: DownloadMeta,
     integrity: Integrity,
     file_name: String,
     sha1: Option<String>,
@@ -989,20 +981,17 @@ struct PreparedVersionDownload {
 async fn prepare_version_download(
     instance_id: &str,
     version_id: &str,
-    reason: DownloadReason,
-    dependent_on_version_id: Option<String>,
     state: &State,
 ) -> crate::Result<PreparedVersionDownload> {
     let scope = resolve_content_scope(instance_id, None, state).await?;
-    let content_set =
-        content_rows::get_content_set(&scope.content_set_id, &state.pool)
-            .await?
-            .ok_or_else(|| {
-                crate::ErrorKind::InputError(format!(
-                    "Unknown content set {}",
-                    scope.content_set_id
-                ))
-            })?;
+    content_rows::get_content_set(&scope.content_set_id, &state.pool)
+        .await?
+        .ok_or_else(|| {
+            crate::ErrorKind::InputError(format!(
+                "Unknown content set {}",
+                scope.content_set_id
+            ))
+        })?;
     let version = CachedEntry::get_version(
         &ModrinthVersionId::new(version_id.to_string())?,
         None,
@@ -1025,12 +1014,6 @@ async fn prepare_version_download(
                 "No files for input version present!".to_string(),
             )
         })?;
-    let download_meta = DownloadMeta {
-        reason,
-        game_version: content_set.game_version,
-        loader: content_set.loader.as_str().to_string(),
-        dependent_on: dependent_on_version_id,
-    };
     let file_name_path = Path::new(&file.filename);
     if file_name_path.as_os_str().is_empty()
         || file_name_path.is_absolute()
@@ -1071,7 +1054,6 @@ async fn prepare_version_download(
     Ok(PreparedVersionDownload {
         url: file.url.clone(),
         path,
-        download_meta,
         integrity,
         file_name: file.filename.clone(),
         sha1: file.hashes.get("sha1").cloned(),

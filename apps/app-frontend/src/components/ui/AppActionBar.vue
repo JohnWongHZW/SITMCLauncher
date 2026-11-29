@@ -385,7 +385,6 @@ import { useInstallJobNotifications } from '@/composables/browse/install-job-not
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import { SitmcConfig } from '@/config'
 import { sortMinecraftAccounts } from '@/helpers/accounts'
-import { trackEvent } from '@/helpers/analytics'
 import { get_default_user, remove_user, set_default_user, users as getUsers } from '@/helpers/auth'
 import { loading_listener, process_listener } from '@/helpers/events'
 import { get_many as getInstances } from '@/helpers/instance'
@@ -918,7 +917,6 @@ async function removeAccount(account: MinecraftCredential) {
 	if (!selectedAccount.value && accounts.value.length > 0) {
 		await selectAccount(accounts.value[0])
 	}
-	trackEvent('AccountLogOut')
 }
 
 async function copyAccountUuid(account: MinecraftCredential) {
@@ -964,7 +962,6 @@ function closeSignInGate() {
 async function completeSignIn() {
 	closeSignInGate()
 	await refreshAccount()
-	trackEvent('AccountLogIn')
 }
 
 async function openRegisterPage() {
@@ -982,12 +979,6 @@ const unlistenProcess = await process_listener(async () => {
 const stop = async (process: RunningProcess) => {
 	try {
 		await killProcess(process.uuid).catch(handleError)
-
-		trackEvent('InstanceStop', {
-			loader: process.instance.loader,
-			game_version: process.instance.game_version,
-			source: 'AppBar',
-		})
 	} catch (e) {
 		console.error(e)
 	}

@@ -3,15 +3,14 @@
 use super::modrinth_redirect::repair_official_redirect as repair_official_cdn_redirect;
 use crate::ErrorKind;
 use crate::util::fetch::{
-    DIRECT_REQWEST_CLIENT, DOWNLOAD_DNS_RESOLVER, DOWNLOAD_META_HEADER,
-    DownloadMeta, DownloadRoute, HTTP1_DIRECT_REQWEST_CLIENT,
-    HTTP1_NO_REDIRECT_REQWEST_CLIENT, MAX_REDIRECT_LOCATION_BYTES,
-    NO_REDIRECT_REQWEST_CLIENT, ProxyPolicy, authority_uses_http1_fallback,
-    forget_effective_route_authority, is_allowed_download_redirect,
-    is_h2_protocol_failure, is_official_modrinth_download_url,
-    is_sensitive_header, record_authority_h2_failure,
-    record_dns_connection_failure, remember_effective_route_authority,
-    same_origin, sanitize_url_for_log, url_authority,
+    DIRECT_REQWEST_CLIENT, DOWNLOAD_DNS_RESOLVER, DownloadRoute,
+    HTTP1_DIRECT_REQWEST_CLIENT, HTTP1_NO_REDIRECT_REQWEST_CLIENT,
+    MAX_REDIRECT_LOCATION_BYTES, NO_REDIRECT_REQWEST_CLIENT, ProxyPolicy,
+    authority_uses_http1_fallback, forget_effective_route_authority,
+    is_allowed_download_redirect, is_h2_protocol_failure, is_sensitive_header,
+    record_authority_h2_failure, record_dns_connection_failure,
+    remember_effective_route_authority, same_origin, sanitize_url_for_log,
+    url_authority,
 };
 use reqwest::{Url, header};
 use tokio::sync::Mutex as AsyncMutex;
@@ -32,7 +31,6 @@ pub(crate) async fn send_path_request_with_clients(
     route: &DownloadRoute,
     custom_header: Option<&(String, String)>,
     credentials: Option<&crate::state::ModrinthCredentials>,
-    download_meta: Option<&DownloadMeta>,
     range_start: Option<u64>,
     range_end: Option<u64>,
     system_client: &reqwest::Client,
@@ -81,14 +79,6 @@ pub(crate) async fn send_path_request_with_clients(
         }
         if allow_sensitive && let Some(credentials) = credentials {
             request = request.header("Authorization", &credentials.session);
-        }
-        if !route.is_mirror
-            && same_as_original
-            && is_official_modrinth_download_url(original.as_str())
-            && let Some(download_meta) = download_meta
-        {
-            request = request
-                .header(DOWNLOAD_META_HEADER, download_meta.to_header_value());
         }
         if let Some(range) = byte_range_header_value(range_start, range_end) {
             request = request
@@ -195,7 +185,6 @@ pub(crate) async fn send_path_request(
     route: &DownloadRoute,
     custom_header: Option<&(String, String)>,
     credentials: Option<&crate::state::ModrinthCredentials>,
-    download_meta: Option<&DownloadMeta>,
     range_start: Option<u64>,
     range_end: Option<u64>,
 ) -> crate::Result<(reqwest::Response, String)> {
@@ -203,7 +192,6 @@ pub(crate) async fn send_path_request(
         route,
         custom_header,
         credentials,
-        download_meta,
         range_start,
         range_end,
         &NO_REDIRECT_REQWEST_CLIENT,

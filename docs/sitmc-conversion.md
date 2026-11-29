@@ -103,7 +103,7 @@
 
 - **强制**(`required: true`):同步时自动下载并保持最新;玩家不能删除(实例层拒绝,菜单也不提供);必须装到当前 revision 才能启动。
 - **非强制**(`required: false`):**不自动下载**——实例照常出现在首页面板并标注「未下载」,玩家点「开始游戏(需先下载)」时才下载并接着启动;**允许玩家删除**(`instance::remove` 只对强制实例报错),删除只释放磁盘,记录保留,因此实例仍在列表里,随时可以再下载。
-- **服务端移除实例**:同步不再把它标成 `retired` 留着,而是**删除本地实例、文件与记录**,并派发 `Removed` 事件让界面即时消失。
+- **服务端移除实例**:同步把实例标为 `retired`，停止从该实例启动游戏，保留本地文件和安装记录。清单重新发布同一实例时，可继续使用原实例并按 revision 更新。
 
 这样社团可以把"必须所有人都装"的整合包标为强制,把可选/体积大的整合包标为非强制,不再无条件占用每个玩家的磁盘。
 
@@ -259,7 +259,7 @@ certutil -hashfile .\pack.mrpack SHA1
       "minecraft": { "game_version": "1.20.1", "loader": "fabric", "loader_version": "0.15.11" },
       "pack": {
         "kind": "mrpack",
-        "url": "http://127.0.0.1:8000/pack.mrpack",
+        "url": "https://files.example.test/pack.mrpack",
         "sha1": "把上一步算出的 sha1 填在这里",
         "size": 12345678
       },
@@ -277,9 +277,11 @@ certutil -hashfile .\pack.mrpack SHA1
 ### 7.3 起一个本地静态服务
 
 ```powershell
-# 在存放 manifest.json 与 pack.mrpack 的目录里执行
+# 在存放 manifest.json 的目录里执行
 python -m http.server 8000
 ```
+
+本地 HTTP 服务用于清单。正式启动器的文件下载器要求 HTTPS。请把 `.mrpack` 放到客户端信任的 HTTPS 文件服务，并将示例 `pack.url` 替换成该下载地址。
 
 ### 7.4 带着清单地址构建/启动
 
@@ -339,7 +341,7 @@ pnpm --filter @modrinth/app build
 | `apps/app-frontend/src/announcements/catalog.ts` | 上游 Axolotl 的历史发布说明 | 这是**启动器更新后弹给玩家的更新公告**;社团应写入自己的条目(需要你提供确切版本号) |
 | `packages/app-lib/src/sitmc.rs` | 站点/注册/登录/Yggdrasil API 根/Janus 基址/`client_id`/scope 串 | 站点域名或 `client_id` 变化时改这里;启动器的其他部分都引用这些常量 |
 | `apps/website`(Nuxt) | 上游政策页与介绍页 | 若社团不部署这个站点可忽略;若要部署,隐私政策应改指社团自己的条款(启动器内已指向 `https://www.sitmc.club/privacy`) |
-| 遥测 | `capabilities.ghsTelemetry: false`(已关闭) | 若将来要开,需先补隐私政策 |
+| 启动器使用统计 | 已移除采集、上报和设置入口 | 保留历史数据库字段，供旧数据迁移和版本切换 |
 | 构建变量 | `VITE_SITMC_MANIFEST_URL`、`VITE_SITMC_ANNOUNCEMENTS_URL`、`VITE_SITMC_UPDATE_URL` | **已处理**：默认值硬编码在 `apps/app-frontend/src/config.ts`，指向 `https://skin.sitmc.club/api/launcher/{manifest,announcements,update}`；环境变量仅用于本地联调覆盖，置空串可关闭对应功能（详见 `docs/launcher-protocol.md` §6.3） |
 
 > 关于「更新公告」:按仓库约定,启动器发版公告只能写在 `apps/app-frontend/src/announcements/catalog.ts`,并且需要确切的版本号;`scripts/axolotl/create-release-notes.mjs` 会用它生成 GitHub Release 正文,标签没有对应条目时发布会失败。

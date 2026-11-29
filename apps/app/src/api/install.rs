@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use theseus::data::ModLoader;
 use theseus::install::{
     ImportPlanRequest, InstallJobSnapshot, InstallModpackPreview,
-    InstallPostInstallEdit,
+    InstallPostInstallEdit, ManagedPackInstall,
 };
 use theseus::pack::import::ImportLauncherType;
 use theseus::pack::install_from::CreatePackLocation;
@@ -117,12 +117,20 @@ pub async fn install_create_instance(
 pub async fn install_create_modpack_instance(
     location: CreatePackLocation,
     post_install_edit: Option<InstallPostInstallEditRequest>,
+    managed: Option<ManagedPackInstall>,
 ) -> Result<InstallJobSnapshot> {
-    Ok(theseus::install::create_modpack_instance(
-        location,
-        post_install_edit.map(|edit| edit.into_core()).transpose()?,
-    )
-    .await?)
+    let edit = post_install_edit.map(|edit| edit.into_core()).transpose()?;
+    Ok(match managed {
+        Some(managed) => {
+            theseus::install::create_managed_modpack_instance(
+                location, edit, managed,
+            )
+            .await?
+        }
+        None => {
+            theseus::install::create_modpack_instance(location, edit).await?
+        }
+    })
 }
 
 #[tauri::command]

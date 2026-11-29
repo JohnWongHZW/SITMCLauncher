@@ -63,6 +63,22 @@ pub fn is_process_elevated() -> bool {
     false
 }
 
+/// Windows client and server releases can share the same NT build numbers.
+#[cfg(target_os = "windows")]
+pub fn is_windows_workstation() -> bool {
+    use winreg::{RegKey, enums::HKEY_LOCAL_MACHINE};
+
+    RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(r"SYSTEM\CurrentControlSet\Control\ProductOptions")
+        .and_then(|key| key.get_value::<String, _>("ProductType"))
+        .is_ok_and(|product_type| product_type.eq_ignore_ascii_case("WinNT"))
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn is_windows_workstation() -> bool {
+    false
+}
+
 // Bit width
 #[cfg(target_pointer_width = "64")]
 pub const ARCH_WIDTH: &str = "64";

@@ -1,15 +1,10 @@
 use crate::server_address::ServerAddress;
 use crate::state::{
-    Credentials, InstanceInstallStage, InstanceLink, ProcessMetadata, Settings,
-    State,
+    Credentials, InstanceInstallStage, ProcessMetadata, Settings, State,
 };
-use crate::util::fetch;
 use crate::util::io::IOError;
-use crate::util::mojang::mojang_service_url;
-use serde_json::json;
 use std::time::Duration;
 use tokio::process::Command;
-use tracing::{info, warn};
 
 pub use crate::launcher::jvm_args::{GcLaunchIntent, GcLaunchReport};
 
@@ -275,60 +270,6 @@ async fn run_credentials(
     )
     .await?;
 
-    if credentials.is_microsoft()
-        && let Some(project_id) = server_play_project_id(&context.link)
-        && !project_id.trim().is_empty()
-    {
-        let server_id = uuid::Uuid::new_v4().to_string();
-        let join_url = mojang_service_url(
-            "https://sessionserver.mojang.com/session/minecraft/join",
-            state.mojang_auth_use_mirror(),
-        );
-        let join_result = fetch::INSECURE_REQWEST_CLIENT
-            .post(join_url.as_ref())
-            .json(&json!({
-                "accessToken": &credentials.access_token,
-                "selectedProfile": credentials.offline_profile.id.simple().to_string(),
-                "serverId": &server_id,
-            }))
-            .timeout(Duration::from_secs(5))
-            .send()
-            .await;
-
-        match join_result {
-            Ok(resp) if resp.status().is_success() => {
-                let result = fetch::post_json(
-                    concat!(
-                        env!("MODRINTH_API_BASE_URL"),
-                        "analytics/minecraft-server-play"
-                    ),
-                    json!({
-                        "project_id": project_id,
-                        "username": &credentials.offline_profile.name,
-                        "server_id": &server_id,
-                    }),
-                    &state.api_semaphore,
-                    &state.pool,
-                )
-                .await;
-
-                match result {
-                    Ok(()) => {
-                        info!(
-                            "Tracked server play for '{project_id}' in analytics"
-                        )
-                    }
-                    Err(err) => warn!("Failed to report server play: {err:?}"),
-                }
-            }
-            Ok(resp) => warn!(
-                "Failed to join Mojang session server: HTTP {}",
-                resp.status()
-            ),
-            Err(err) => warn!("Failed to join Mojang session server: {err:?}"),
-        }
-    }
-
     if offline_mode {
         crate::minecraft_skins::flush_pending_skin_change_for_profile(
             credentials.offline_profile.id,
@@ -389,21 +330,6 @@ async fn run_credentials(
     )
     .await?;
     Ok((process, gc_report))
-}
-
-fn server_play_project_id(link: &InstanceLink) -> Option<&String> {
-    match link {
-        InstanceLink::ServerProject { project_id }
-        | InstanceLink::ServerProjectModpack {
-            server_project_id: project_id,
-            ..
-        } => Some(project_id),
-        InstanceLink::Unmanaged
-        | InstanceLink::ModrinthModpack { .. }
-        | InstanceLink::CurseForgeModpack { .. }
-        | InstanceLink::ImportedModpack { .. }
-        | InstanceLink::SharedInstance { .. } => None,
-    }
 }
 
 pub async fn kill(instance_id: &str) -> crate::Result<()> {

@@ -40,6 +40,22 @@ pub(crate) async fn create_instance(
 ) -> crate::Result<Instance> {
     trace!("Creating new instance. {}", input.name);
 
+    // Resolve network-backed metadata before claiming a directory. A process
+    // stopped while resolving the loader or icon has no profile to leave behind.
+    let loader_version = if input.loader != ModLoader::Vanilla {
+        get_loader_version_from_profile(
+            &input.game_version,
+            input.loader,
+            input.loader_version.as_deref(),
+        )
+        .await?
+        .map(|value| value.id)
+    } else {
+        None
+    };
+    let icon_path =
+        resolve_icon_path(input.icon_path.as_deref(), state).await?;
+
     let (path, full_path) =
         resolve_instance_path(&input.name, input.path.as_deref(), state)
             .await?;
@@ -70,20 +86,6 @@ pub(crate) async fn create_instance(
             &io::canonicalize(&full_path)?.display()
         );
 
-        let loader_version = if input.loader != ModLoader::Vanilla {
-            get_loader_version_from_profile(
-                &input.game_version,
-                input.loader,
-                input.loader_version.as_deref(),
-            )
-            .await?
-            .map(|value| value.id)
-        } else {
-            None
-        };
-
-        let icon_path =
-            resolve_icon_path(input.icon_path.as_deref(), state).await?;
         let now = Utc::now();
         let instance_id = format!("local:{}", Uuid::new_v4());
         let content_set_id = format!("content-set:{}", Uuid::new_v4());
@@ -133,7 +135,7 @@ pub(crate) async fn create_instance(
             content_set.loader_version.clone(),
         );
 
-        let mut tx = state.pool.begin().await?;
+        let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
         instance_rows::insert_instance(&instance, &mut tx).await?;
         sqlx::query(
             "INSERT INTO instance_sync_preferences (instance_id, feature, enabled) SELECT ?, feature, new_instance_default FROM sync_feature_settings",
@@ -300,15 +302,8 @@ async fn fetch_icon_bytes(
         return Ok(response.bytes().await?);
     }
 
-    fetch::fetch(
-        icon_url,
-        None,
-        None,
-        None,
-        &state.fetch_semaphore,
-        &state.pool,
-    )
-    .await
+    fetch::fetch(icon_url, None, None, &state.fetch_semaphore, &state.pool)
+        .await
 }
 
 fn is_direct_cdn_icon_url(url: &str) -> bool {

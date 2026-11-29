@@ -1,5 +1,41 @@
 use super::*;
 
+#[test]
+fn legacy_managed_pack_match_checks_download_and_display_identity() {
+    use crate::api::pack::install_from::PackDisplayIdentity;
+
+    let mut location = CreatePackLocation::FromFile {
+        path: None,
+        url: Some("https://example.invalid/managed.mrpack".into()),
+        sha1: Some("a".repeat(40)),
+        size: Some(100),
+        display: Some(PackDisplayIdentity {
+            name: Some("SITMC".into()),
+            game_version: Some("26.2".into()),
+            loader: Some(ModLoader::Fabric),
+            loader_version: Some("0.19.3".into()),
+            icon_url: None,
+        }),
+    };
+    let legacy = InstallRequest::CreateModpackInstance {
+        location: location.clone(),
+        post_install_edit: Some(InstallPostInstallEdit {
+            name: Some("SITMC".into()),
+            ..Default::default()
+        }),
+    };
+    assert!(same_legacy_managed_pack(&legacy, &location));
+    let manual = InstallRequest::CreateModpackInstance {
+        location: location.clone(),
+        post_install_edit: None,
+    };
+    assert!(!same_legacy_managed_pack(&manual, &location));
+    if let CreatePackLocation::FromFile { sha1, .. } = &mut location {
+        *sha1 = Some("b".repeat(40));
+    }
+    assert!(!same_legacy_managed_pack(&legacy, &location));
+}
+
 fn physical_test_item(
     content_id: &str,
     relative_path: &str,

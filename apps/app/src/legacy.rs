@@ -43,7 +43,11 @@ pub fn migration_pending() -> bool {
     let Some(data_root) = dirs::data_dir() else {
         return false;
     };
-    if data_root.join(CURRENT_IDENTIFIER).join(MIGRATION_MARKER).is_file() {
+    if data_root
+        .join(CURRENT_IDENTIFIER)
+        .join(MIGRATION_MARKER)
+        .is_file()
+    {
         return false;
     }
 
@@ -121,7 +125,10 @@ fn report_success(legacy_dir: &Path, current_dir: &Path) {
 /// a leftover directory would otherwise make `migration_pending` true forever.
 /// The marker is written first so even a failed cleanup cannot cause a retry.
 fn complete(current_dir: &Path) {
-    if let Err(error) = fs::write(current_dir.join(MIGRATION_MARKER), b"moved from red.ghs.axolotl\n") {
+    if let Err(error) = fs::write(
+        current_dir.join(MIGRATION_MARKER),
+        b"moved from red.ghs.axolotl\n",
+    ) {
         eprintln!("Could not record the completed migration: {error}");
         return;
     }
@@ -165,7 +172,10 @@ fn merge_directory(source: &Path, target: &Path) -> std::io::Result<()> {
                 merge_directory(&from, &to)?;
             } else {
                 // Keep what the target already has.
-                eprintln!("Keeping {} (already exists in the new directory)", to.display());
+                eprintln!(
+                    "Keeping {} (already exists in the new directory)",
+                    to.display()
+                );
             }
             continue;
         }
@@ -246,7 +256,9 @@ fn uninstall_legacy_launcher() {
             eprintln!("Uninstalled the legacy launcher with {uninstaller}");
         }
         Ok(status) => {
-            eprintln!("Legacy launcher uninstaller exited with {status}; leaving it installed");
+            eprintln!(
+                "Legacy launcher uninstaller exited with {status}; leaving it installed"
+            );
         }
         Err(error) => {
             eprintln!("Could not run the legacy launcher uninstaller: {error}");
@@ -308,14 +320,16 @@ mod tests {
 
     #[test]
     fn merges_into_an_existing_target_without_losing_it() {
-        let root = std::env::temp_dir().join(format!("sitmc-migrate-{}", uuid_like()));
+        let root =
+            std::env::temp_dir().join(format!("sitmc-migrate-{}", uuid_like()));
         let legacy = root.join("old");
         let current = root.join("new");
         fs::create_dir_all(&legacy).unwrap();
         fs::create_dir_all(current.join("logs")).unwrap();
         fs::write(legacy.join("app.db"), b"legacy").unwrap();
         fs::write(legacy.join("settings.json"), b"legacy").unwrap();
-        fs::write(current.join("logs").join("session.log"), b"current").unwrap();
+        fs::write(current.join("logs").join("session.log"), b"current")
+            .unwrap();
 
         merge_directory(&legacy, &current).unwrap();
 
@@ -332,7 +346,8 @@ mod tests {
 
     #[test]
     fn keeps_a_target_file_that_the_legacy_copy_also_has() {
-        let root = std::env::temp_dir().join(format!("sitmc-keep-{}", uuid_like()));
+        let root =
+            std::env::temp_dir().join(format!("sitmc-keep-{}", uuid_like()));
         let legacy = root.join("old");
         let current = root.join("new");
         fs::create_dir_all(&legacy).unwrap();

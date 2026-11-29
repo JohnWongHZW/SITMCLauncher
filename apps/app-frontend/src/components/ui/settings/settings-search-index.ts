@@ -269,21 +269,9 @@ export const settingsSearchEntries: SettingsSearchEntry[] = [
 	},
 	{
 		id: 'language-launcher-language',
-		categoryId: 'language-translation',
+		categoryId: 'interface',
 		targetId: 'settings-target-language',
 		label: message('app.settings.tabs.language', 'Language'),
-	},
-	{
-		id: 'privacy-telemetry',
-		categoryId: 'privacy-data',
-		targetId: 'settings-target-privacy-telemetry',
-		label: message('app.settings.privacy.telemetry', 'Telemetry'),
-	},
-	{
-		id: 'privacy-discord-rpc',
-		categoryId: 'privacy-data',
-		targetId: 'settings-target-privacy-discord-rpc',
-		label: message('app.settings.privacy.discord-rpc', 'Discord rich presence'),
 	},
 	{
 		id: 'java-memory',

@@ -46,7 +46,7 @@ const route = useRoute()
 const breadcrumbs = useBreadcrumbs()
 const { formatMessage } = useVIntl()
 const { offline } = useNetworkStatus()
-const { ensureSynced: ensureInstancesSynced } = useManagedInstances()
+const { isBusy: syncingCatalog, isConfigured: catalogConfigured, syncNow } = useManagedInstances()
 const themeStore = useTheming()
 const pageContext = injectPageContext()
 
@@ -198,12 +198,6 @@ async function selectMinimalInstance(instance: GameInstance) {
 	}
 }
 
-function createInstance() {
-	// Instances are published by the society server, so there is nothing to create by
-	// hand: asking for one means asking the server for its current catalog.
-	void ensureInstancesSynced()
-}
-
 async function toggleHomeLayout() {
 	if (switchingLayout.value) return
 
@@ -262,17 +256,12 @@ onUnmounted(() => {
 		:selected-instance-id="themeStore.minimalHomeInstanceId"
 		@select="selectMinimalInstance"
 	/>
-	<!--
-		The panel sits above the dashboard grid, so it needs the same gutter the
-		dashboard gives itself; otherwise its raised background runs to the window
-		edge and reads as a different kind of surface.
-	-->
-	<div class="px-6 pt-6">
-		<div class="mx-auto w-full max-w-[96rem]">
-			<ManagedInstancesPanel />
+	<div class="flex min-h-full min-w-0 flex-col">
+		<div class="shrink-0 px-6 pt-6">
+			<div class="mx-auto w-full max-w-[96rem]">
+				<ManagedInstancesPanel />
+			</div>
 		</div>
-	</div>
-	<div class="min-h-full">
 		<HomeDashboard
 			v-if="!isMinimal && dashboardConfig"
 			ref="dashboard"
@@ -288,8 +277,10 @@ onUnmounted(() => {
 			:instances="instances"
 			:player-name="playerName"
 			:selected-instance-id="themeStore.minimalHomeInstanceId"
+			:catalog-configured="catalogConfigured"
+			:syncing-catalog="syncingCatalog"
 			@choose="instancePicker?.show()"
-			@create="createInstance"
+			@refresh-catalog="syncNow(true)"
 		/>
 	</div>
 	<div class="home-floating-controls" :style="floatingControlsStyle">

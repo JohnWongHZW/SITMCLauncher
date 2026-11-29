@@ -1,10 +1,12 @@
-import { buildLocaleMessages, createMessageCompiler, type CrowdinMessages } from '@modrinth/ui'
-import { uiLocaleModulesEager } from '@modrinth/ui/src/locales.eager.ts'
+import { createMessageCompiler, transformCrowdinMessages } from '@modrinth/ui'
+import sharedEnglish from '@modrinth/ui/src/locales/en-US/index.json'
+import sharedChinese from '@modrinth/ui/src/locales/zh-CN/index.json'
 import { createI18n } from 'vue-i18n'
 
-const localeModules = import.meta.glob<{ default: CrowdinMessages }>('./locales/*/index.json', {
-	eager: true,
-})
+import { resolveAppLocale } from '@/helpers/app-locale'
+
+import appEnglish from './locales/en-US/index.json'
+import appChinese from './locales/zh-CN/index.json'
 
 const i18n = createI18n({
 	legacy: false,
@@ -13,30 +15,17 @@ const i18n = createI18n({
 	messageCompiler: createMessageCompiler(),
 	missingWarn: false,
 	fallbackWarn: false,
-	messages: buildLocaleMessages(localeModules, uiLocaleModulesEager),
+	messages: {
+		'en-US': {
+			...transformCrowdinMessages(appEnglish),
+			...transformCrowdinMessages(sharedEnglish),
+		},
+		'zh-CN': {
+			...transformCrowdinMessages(appChinese),
+			...transformCrowdinMessages(sharedChinese),
+		},
+	},
 })
-
-export function resolveInitialLocale(preferredLocales: readonly string[]): string {
-	const availableLocales = new Set(i18n.global.availableLocales)
-
-	for (const preferredLocale of preferredLocales) {
-		const normalizedLocale = preferredLocale.replace('_', '-')
-		if (availableLocales.has(normalizedLocale)) return normalizedLocale
-
-		const language = normalizedLocale.split('-')[0].toLowerCase()
-		if (language === 'zh') {
-			const traditionalChinese = /-(tw|hk|mo)|-hant/i.test(normalizedLocale)
-			return traditionalChinese ? 'zh-TW' : 'zh-CN'
-		}
-
-		const languageMatch = i18n.global.availableLocales.find((locale) =>
-			locale.toLowerCase().startsWith(`${language}-`),
-		)
-		if (languageMatch) return languageMatch
-	}
-
-	return 'en-US'
-}
 
 export const SYSTEM_LOCALE_VALUE = 'system'
 const FOLLOW_SYSTEM_LOCALE_KEY = 'axolotl.follow-system-locale'
@@ -45,8 +34,8 @@ function preferredNavigatorLocales(): readonly string[] {
 	return navigator.languages?.length ? navigator.languages : [navigator.language ?? 'en-US']
 }
 
-export function getSystemResolvedLocale(): string {
-	return resolveInitialLocale(preferredNavigatorLocales())
+export function getSystemResolvedLocale() {
+	return resolveAppLocale(preferredNavigatorLocales())
 }
 
 export function isFollowingSystemLocale(storedLocale: string | null | undefined): boolean {
@@ -75,7 +64,7 @@ export function applyLocalePreference(storedLocale: string | null | undefined): 
 		return resolved
 	}
 
-	const locale = storedLocale && storedLocale !== SYSTEM_LOCALE_VALUE ? storedLocale : 'en-US'
+	const locale = resolveAppLocale(storedLocale ? [storedLocale] : [])
 	i18n.global.locale.value = locale
 	return locale
 }

@@ -3,10 +3,11 @@ use std::path::PathBuf;
 use tauri::{Emitter, Runtime};
 use tauri_plugin_opener::OpenerExt;
 use theseus::storage::{
-    StorageNode, StoragePath, StoragePathKind, StorageSize, StorageTree,
-    assemble_storage_tree, load_storage_cache, save_storage_cache,
+    ReclaimableStorageSummary, StorageCleanupResult, StorageNode, StoragePath,
+    StoragePathKind, StorageSize, StorageTree, assemble_storage_tree,
+    cleanup_reclaimable_storage, load_storage_cache, save_storage_cache,
     scan_cache_category, scan_database_category, scan_instances_category,
-    scan_meta_category, scan_root_other,
+    scan_meta_category, scan_reclaimable_storage, scan_root_other,
 };
 
 use crate::api::Result;
@@ -16,6 +17,8 @@ pub fn init<R: Runtime>() -> tauri::plugin::TauriPlugin<R> {
         .invoke_handler(tauri::generate_handler![
             storage_scan_start,
             storage_open_paths,
+            storage_scan_reclaimable,
+            storage_cleanup_reclaimable,
         ])
         .build()
 }
@@ -41,6 +44,16 @@ pub struct StorageOpenResult {
 pub struct StorageOpenFailure {
     pub path: String,
     pub reason: String,
+}
+
+#[tauri::command]
+pub async fn storage_scan_reclaimable() -> Result<ReclaimableStorageSummary> {
+    Ok(scan_reclaimable_storage().await?)
+}
+
+#[tauri::command]
+pub async fn storage_cleanup_reclaimable() -> Result<StorageCleanupResult> {
+    Ok(cleanup_reclaimable_storage().await?)
 }
 
 #[tauri::command]

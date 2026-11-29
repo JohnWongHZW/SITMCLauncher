@@ -54,9 +54,9 @@ use std::{
     time::Duration,
 };
 
-pub use bytes::Bytes;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+pub use bytes::Bytes;
 use futures::{StreamExt, TryStreamExt, stream};
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
@@ -277,31 +277,26 @@ pub enum UrlOrBlob {
 fn ensure_skin_management_supported(
     credentials: &Credentials,
 ) -> crate::Result<()> {
-    if credentials.is_yggdrasil() {
-        // The society's own skin site hosts its players' skins and exposes the
-        // launcher endpoints used below. Any other Yggdrasil provider is not
-        // ours to write to.
-        let supported = credentials.yggdrasil.as_ref().is_some_and(|account| {
-            crate::sitmc::is_yggdrasil_api_root(&account.api_root)
-        });
-        if supported {
-            return Ok(());
-        }
-
-        return Err(ErrorKind::InputError(
-            "Skins for third-party Yggdrasil accounts must be managed through the account provider"
-                .to_string(),
-        )
-        .as_error());
+    if !credentials.is_yggdrasil() || can_access_society_wardrobe(credentials) {
+        return Ok(());
     }
-    Ok(())
+
+    let message = if credentials.is_supported_provider() {
+        "Manage skins on the SIT-Minecraft skin site or sign in through your browser to manage them in the launcher"
+    } else {
+        "Skins for third-party Yggdrasil accounts must be managed through the account provider"
+    };
+    Err(ErrorKind::InputError(message.to_string()).as_error())
 }
 
-fn is_society_skin_site(credentials: &Credentials) -> bool {
-    credentials.is_yggdrasil()
-        && credentials.yggdrasil.as_ref().is_some_and(|account| {
-            crate::sitmc::is_yggdrasil_api_root(&account.api_root)
-        })
+fn can_access_society_wardrobe(credentials: &Credentials) -> bool {
+    // Password sign-in stores its login name. Browser authorization leaves it
+    // empty and supplies the OIDC credential required by the wardrobe API.
+    credentials.is_supported_provider()
+        && credentials
+            .yggdrasil
+            .as_ref()
+            .is_some_and(|account| account.login.is_empty())
 }
 
 /// Gets the capes for the selected Minecraft profile.
@@ -316,7 +311,7 @@ pub async fn get_available_capes() -> crate::Result<Vec<Cape>> {
 
     // A society account's capes are textures in the skin site's closet, which is a
     // different library from the Mojang profile the code below reads.
-    if is_society_skin_site(&selected_credentials) {
+    if can_access_society_wardrobe(&selected_credentials) {
         return Ok(sitmc_site::fetch_skins(&selected_credentials)
             .await
             .map(|site| site.capes)
@@ -362,11 +357,12 @@ pub async fn get_available_skins() -> crate::Result<Vec<Skin>> {
     let selected_credentials = Credentials::get_default_credential(&state.pool)
         .await?
         .ok_or(ErrorKind::NoCredentialsError)?;
+    let can_access_wardrobe =
+        can_access_society_wardrobe(&selected_credentials);
     let log_started = std::time::Instant::now();
     tracing::info!(
         target: "theseus::api::minecraft_skins",
-        player = %selected_credentials.offline_profile.name,
-        is_society = is_society_skin_site(&selected_credentials),
+        can_access_wardrobe,
         "listing available skins"
     );
 
@@ -573,9 +569,9 @@ pub async fn get_available_skins() -> crate::Result<Vec<Skin>> {
         });
     }
 
-    // Keep the active skin visible even if the app has never saved it. A society
-    // account gets this from the site list below instead.
-    if !found_equipped_skin && !is_society_skin_site(&selected_credentials) {
+    // Keep the active profile skin available for previews when the wardrobe
+    // is unavailable for this sign-in method.
+    if !found_equipped_skin && !can_access_wardrobe {
         if let Some(mut skin) = pending_skin {
             skin.is_equipped = true;
             available_skins.push(skin);
@@ -596,7 +592,7 @@ pub async fn get_available_skins() -> crate::Result<Vec<Skin>> {
     // The society's skin site is the source of truth for a society account: the
     // textures in its closet are the player's skins, and they can be equipped
     // straight from here.
-    if is_society_skin_site(&selected_credentials) {
+    if can_access_wardrobe {
         tracing::info!(
             target: "theseus::api::minecraft_skins",
             elapsed_ms = log_started.elapsed().as_millis() as u64,
@@ -630,7 +626,8 @@ pub async fn get_available_skins() -> crate::Result<Vec<Skin>> {
                         .is_some_and(|hash| site_textures.contains(&hash))
                 };
 
-                let site_has_equipped = site_skins.iter().any(|skin| skin.is_equipped);
+                let site_has_equipped =
+                    site_skins.iter().any(|skin| skin.is_equipped);
 
                 for mut skin in available_skins {
                     if is_on_site(&skin) {
@@ -718,7 +715,7 @@ pub async fn add_and_equip_custom_skin(
     // site's closet and is equipped there, and the site's closet is what lists the
     // player's skins afterwards, so there is nothing to mirror locally. The cape
     // slot is left alone — a new skin is not a statement about the cape.
-    if is_society_skin_site(&selected_credentials) {
+    if selected_credentials.is_supported_provider() {
         let uploaded = sitmc_site::upload_skin(
             &selected_credentials,
             &texture_blob,
@@ -727,17 +724,22 @@ pub async fn add_and_equip_custom_skin(
         )
         .await?;
         // `None` for the cape means "do not touch that slot".
-        sitmc_site::equip_texture(&selected_credentials, Some(uploaded.tid), None)
-            .await?;
+        sitmc_site::equip_texture(
+            &selected_credentials,
+            Some(uploaded.tid),
+            None,
+        )
+        .await?;
 
-        return Ok(uploaded.into_skin(true, cape.as_ref().map(|cape| cape.id)).ok_or_else(
-            || {
+        return Ok(uploaded
+            .into_skin(true, cape.as_ref().map(|cape| cape.id))
+            .ok_or_else(|| {
                 ErrorKind::OtherError(
-                    "The skin site did not return a usable texture URL".to_string(),
+                    "The skin site did not return a usable texture URL"
+                        .to_string(),
                 )
                 .as_error()
-            },
-        )?);
+            })?);
     }
 
     let cape_id = if selected_credentials.is_offline() {
@@ -913,7 +915,7 @@ pub async fn equip_skin(skin: Skin) -> crate::Result<()> {
         .ok_or(ErrorKind::NoCredentialsError)?;
     ensure_skin_management_supported(&selected_credentials)?;
 
-    if is_society_skin_site(&selected_credentials) {
+    if selected_credentials.is_supported_provider() {
         equip_on_skin_site(&selected_credentials, &skin).await?;
 
         return Ok(());
@@ -1130,11 +1132,14 @@ pub async fn remove_custom_skin(skin: Skin) -> crate::Result<()> {
     // closet there, and let the launcher's local library follow along. A texture
     // the site no longer has (already removed on the website, say) is not an
     // error worth blocking the local cleanup.
-    if let Some(site_tid) = is_society_skin_site(&selected_credentials)
+    if let Some(site_tid) = selected_credentials
+        .is_supported_provider()
         .then(|| sitmc_site::texture_id(&skin))
         .flatten()
     {
-        if let Err(error) = sitmc_site::delete_texture(&selected_credentials, site_tid).await {
+        if let Err(error) =
+            sitmc_site::delete_texture(&selected_credentials, site_tid).await
+        {
             tracing::warn!(
                 "Skin site refused to drop texture {site_tid}, removing it locally only: {error}"
             );
@@ -1215,7 +1220,7 @@ pub async fn save_custom_skin(
     // The site's closet is the only skin library a society account has, so an edit
     // is an upload: the site stores a new texture, the character keeps wearing it
     // when it already was, and the local database stays out of the way.
-    if is_society_skin_site(&selected_credentials) {
+    if selected_credentials.is_supported_provider() {
         let uploaded = sitmc_site::upload_skin(
             &selected_credentials,
             &texture_blob,
@@ -1224,18 +1229,25 @@ pub async fn save_custom_skin(
         )
         .await?;
         if skin.is_equipped {
-            sitmc_site::equip_texture(&selected_credentials, Some(uploaded.tid), None)
-                .await?;
+            sitmc_site::equip_texture(
+                &selected_credentials,
+                Some(uploaded.tid),
+                None,
+            )
+            .await?;
         }
 
         // Publishing a new texture says nothing about the cape, so the slot is
         // left alone and the returned skin keeps reporting the cape it had.
-        return uploaded.into_skin(skin.is_equipped, skin.cape_id).ok_or_else(|| {
-            ErrorKind::OtherError(
-                "The skin site did not return a usable texture URL".to_string(),
-            )
-            .as_error()
-        });
+        return uploaded
+            .into_skin(skin.is_equipped, skin.cape_id)
+            .ok_or_else(|| {
+                ErrorKind::OtherError(
+                    "The skin site did not return a usable texture URL"
+                        .to_string(),
+                )
+                .as_error()
+            });
     }
 
     let old_texture_key = Arc::clone(&skin.texture_key);

@@ -18,7 +18,7 @@ pub struct InstallJobRecord {
     pub dismissed: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, sqlx::FromRow)]
 struct InstallJobRow {
     pub id: String,
     pub instance_id: Option<String>,
@@ -270,6 +270,30 @@ pub async fn list_interrupted_candidates(
     rows.into_iter().map(row_to_record).collect()
 }
 
+pub(super) async fn managed_pack_candidates(
+    server_instance_id: &str,
+    pack_url: &str,
+    app_state: &State,
+) -> crate::Result<Vec<InstallJobRecord>> {
+    let rows = sqlx::query_as::<_, InstallJobRow>(
+        "SELECT id, instance_id, kind, status, state, created, modified,
+                finished, dismissed
+         FROM install_jobs
+         WHERE kind = 'create_modpack_instance' AND (
+             json_extract(state, '$.managed_pack.server_instance_id') = ?
+             OR (json_extract(state, '$.managed_pack') IS NULL
+                 AND json_extract(state, '$.request.location.url') = ?)
+         )
+         ORDER BY created DESC, rowid DESC",
+    )
+    .bind(server_instance_id)
+    .bind(pack_url)
+    .fetch_all(&app_state.pool)
+    .await?;
+
+    rows.into_iter().map(row_to_record).collect()
+}
+
 pub async fn update_state(
     id: Uuid,
     state: &InstallJobState,
@@ -316,6 +340,7 @@ pub async fn checkpoint_running_state(
     id: Uuid,
     state: &InstallJobState,
     app_state: &State,
+    reporter_is_current: impl FnOnce() -> bool,
 ) -> crate::Result<Option<InstallJobRecord>> {
     let _db_permit =
         app_state
@@ -327,6 +352,12 @@ pub async fn checkpoint_running_state(
                     "install database semaphore closed".to_string(),
                 )
             })?;
+    // Requeues acquire this semaphore to publish the next status after
+    // detaching the old reporter. Check while holding it so an old checkpoint
+    // cannot write over a subsequent attempt with the same job ID.
+    if !reporter_is_current() {
+        return Ok(None);
+    }
     let now = Utc::now();
     let json = serde_json::to_string(state)?;
     let instance_id = instance_id(state);
@@ -494,6 +525,17 @@ pub async fn complete_running_job(
     if result.rows_affected() != 1 {
         transaction.rollback().await?;
         return Ok(None);
+    }
+    if let Some(managed) = state.managed_pack.as_ref()
+        && let Some(instance_id) = instance_id.as_deref()
+    {
+        crate::api::managed::register_instance_on_connection(
+            &managed.server_instance_id,
+            instance_id,
+            managed.revision,
+            &mut transaction,
+        )
+        .await?;
     }
     if let super::model::InstallRequest::UpgradeUnmanagedInstance {
         execution,

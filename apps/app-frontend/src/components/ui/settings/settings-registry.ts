@@ -3,15 +3,11 @@ import {
 	CoffeeIcon,
 	CpuIcon,
 	FileTextIcon,
-	GameIcon,
 	GaugeIcon,
 	InfoIcon,
 	KeyboardIcon,
-	LanguagesIcon,
 	LayoutTemplateIcon,
-	PaintbrushIcon,
 	RefreshCwIcon,
-	ShieldIcon,
 	ToggleRightIcon,
 } from '@modrinth/assets'
 import { commonMessages, defineMessages, type MessageDescriptor } from '@modrinth/ui'
@@ -27,7 +23,7 @@ import {
 import { settingsSearchEntries, type SettingsSearchEntry } from './settings-search-index'
 
 export interface SettingsCategory extends SettingsCategoryDefinition {
-	icon: Component
+	icon?: Component
 	content: Component
 	entries: SettingsSearchEntry[]
 }
@@ -35,22 +31,15 @@ export interface SettingsCategory extends SettingsCategoryDefinition {
 export interface SettingsGroup {
 	id: SettingsGroupId
 	name: MessageDescriptor
-	icon: Component
+	icon?: Component
 	categories: SettingsCategory[]
 }
 
 const categoryContent: Record<SettingsCategoryId, Pick<SettingsCategory, 'icon' | 'content'>> = {
-	interface: {
-		icon: PaintbrushIcon,
-		content: defineAsyncComponent(() => import('./AppearanceSettings.vue')),
-	},
+	interface: { content: defineAsyncComponent(() => import('./AppearanceSettings.vue')) },
 	'home-navigation': {
 		icon: LayoutTemplateIcon,
 		content: defineAsyncComponent(() => import('./HomeNavigationSettings.vue')),
-	},
-	'language-translation': {
-		icon: LanguagesIcon,
-		content: defineAsyncComponent(() => import('./LanguageTranslationSettings.vue')),
 	},
 	'shortcut-settings': {
 		icon: KeyboardIcon,
@@ -72,10 +61,6 @@ const categoryContent: Record<SettingsCategoryId, Pick<SettingsCategory, 'icon' 
 		icon: ArchiveIcon,
 		content: defineAsyncComponent(() => import('./StorageBackupSettings.vue')),
 	},
-	'privacy-data': {
-		icon: ShieldIcon,
-		content: defineAsyncComponent(() => import('./PrivacySettings.vue')),
-	},
 	updates: {
 		icon: RefreshCwIcon,
 		content: defineAsyncComponent(() => import('./UpdateSettings.vue')),
@@ -93,8 +78,7 @@ const categoryContent: Record<SettingsCategoryId, Pick<SettingsCategory, 'icon' 
 
 const messages = defineMessages({
 	launcher: { id: 'app.settings.groups.launcher', defaultMessage: 'Interface' },
-	game: { id: 'app.settings.groups.game', defaultMessage: 'Game' },
-	dataPrivacy: { id: 'app.settings.groups.data-privacy', defaultMessage: 'Data & privacy' },
+	game: { id: 'app.settings.groups.game', defaultMessage: 'Game & data' },
 	support: { id: 'app.settings.groups.support', defaultMessage: 'App & support' },
 	developer: { id: 'app.settings.groups.developer', defaultMessage: 'Developer' },
 })
@@ -107,11 +91,7 @@ export const settingsCategories: SettingsCategory[] = settingsCategoryDefinition
 	}),
 )
 
-const settingsGroupDefinitions: Array<{
-	id: SettingsGroupId
-	name: MessageDescriptor
-	icon: Component
-}> = [
+const settingsGroupDefinitions: Omit<SettingsGroup, 'categories'>[] = [
 	{
 		id: 'launcher',
 		name: messages.launcher,
@@ -120,12 +100,6 @@ const settingsGroupDefinitions: Array<{
 	{
 		id: 'game',
 		name: messages.game,
-		icon: GameIcon,
-	},
-	{
-		id: 'data-privacy',
-		name: messages.dataPrivacy,
-		icon: ShieldIcon,
 	},
 	{
 		id: 'support',

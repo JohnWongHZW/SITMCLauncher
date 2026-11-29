@@ -22,7 +22,6 @@
 		"icons:add": "pnpm --filter @modrinth/assets icons:add",
 		"scripts": "node scripts/run.mjs",
 		"axolotl:brand-guard": "node scripts/axolotl/brand-guard.mjs",
-		"blockbench:skin:sync": "node scripts/axolotl/sync-blockbench-skin-editor.mjs",
 		"axolotl:i18n-check": "node scripts/axolotl/i18n-check.mjs"
 	},
 	"devDependencies": {

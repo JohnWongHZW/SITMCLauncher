@@ -6,6 +6,25 @@ export type MinecraftAccountSortable = {
 	}
 }
 
+type MinecraftAccountAuth = {
+	account_type?: string
+	yggdrasil?: { api_root: string; login: string } | null
+}
+
+export function getSocietySignInMethod(account: MinecraftAccountAuth | undefined, apiRoot: string) {
+	const provider = account?.yggdrasil
+	if (
+		account?.account_type !== 'yggdrasil' ||
+		!provider ||
+		provider.api_root.trim().replace(/\/+$/, '') !== apiRoot
+	) {
+		return undefined
+	}
+
+	// The backend stores the submitted login for password sessions and leaves it empty for OIDC.
+	return provider.login ? 'password' : 'browser'
+}
+
 const ACCOUNT_TYPE_ORDER: Record<string, number> = {
 	microsoft: 0,
 	yggdrasil: 1,

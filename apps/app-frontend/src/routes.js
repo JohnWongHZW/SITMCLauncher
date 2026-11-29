@@ -15,7 +15,6 @@ export default new createRouter({
 			component: () => import('@/pages/Index.vue'),
 			meta: {
 				breadcrumb: [{ name: 'Home' }],
-				discordActivity: 'Idling...',
 			},
 		},
 		{
@@ -64,7 +63,6 @@ export default new createRouter({
 			component: () => import('@/pages/Downloads.vue'),
 			meta: {
 				breadcrumb: [{ name: 'Downloads' }],
-				discordActivity: 'Idling...',
 			},
 		},
 		{
@@ -73,7 +71,6 @@ export default new createRouter({
 			component: () => import('@/pages/Settings.vue'),
 			meta: {
 				breadcrumb: [{ name: 'Settings' }],
-				discordActivity: 'Idling...',
 			},
 		},
 		{
@@ -96,7 +93,6 @@ export default new createRouter({
 			component: () => import('@/pages/library/Index.vue'),
 			meta: {
 				breadcrumb: [{ name: 'Library' }],
-				discordActivity: 'Browsing instances...',
 				pageTransitionGroup: 'library',
 			},
 			children: [
@@ -108,12 +104,25 @@ export default new createRouter({
 			],
 		},
 		{
+			path: '/instance/:id/worlds',
+			redirect: (route) => ({
+				name: 'Worlds',
+				query: { ...route.query, instance: route.params.id },
+			}),
+		},
+		{
+			path: '/instance/:id/screenshots',
+			redirect: (route) => ({
+				name: 'Screenshots',
+				query: { ...route.query, instance: route.params.id },
+			}),
+		},
+		{
 			path: '/instance/:id',
 			name: 'Instance',
 			component: () => import('@/pages/instance/Index.vue'),
 			props: true,
 			meta: {
-				discordActivity: 'Browsing instances...',
 				pageTransitionGroup: 'instance',
 			},
 			children: [

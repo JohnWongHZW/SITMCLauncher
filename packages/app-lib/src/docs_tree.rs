@@ -18,7 +18,8 @@ use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
 /// Open platform endpoints used to walk the tree.
-const WIKI_NODE_URL: &str = "https://open.feishu.cn/open-apis/wiki/v2/spaces/get_node";
+const WIKI_NODE_URL: &str =
+    "https://open.feishu.cn/open-apis/wiki/v2/spaces/get_node";
 const WIKI_CHILDREN_URL: &str =
     "https://open.feishu.cn/open-apis/wiki/v2/spaces/{space}/nodes";
 
@@ -35,7 +36,8 @@ const MAX_DEPTH: usize = 6;
 /// Most nodes collected for one tree.
 const MAX_NODES: usize = 200;
 
-static CACHE: parking_lot::Mutex<Option<CachedTree>> = parking_lot::Mutex::new(None);
+static CACHE: parking_lot::Mutex<Option<CachedTree>> =
+    parking_lot::Mutex::new(None);
 
 struct CachedTree {
     url: String,
@@ -152,7 +154,9 @@ impl Walk {
             return Ok(());
         }
 
-        for child in child_nodes(space_id, parent_node_token, app_access_token).await? {
+        for child in
+            child_nodes(space_id, parent_node_token, app_access_token).await?
+        {
             if self.nodes.len() >= MAX_NODES {
                 self.truncated = true;
                 return Ok(());
@@ -163,10 +167,12 @@ impl Walk {
 
             let depth = parent_depth + 1;
             let url = match child.obj_type.as_str() {
-                "docx" => node_detail_for(app_access_token, &child.node_token, host)
-                    .await?
-                    .map(|detail| detail.url)
-                    .unwrap_or_default(),
+                "docx" => {
+                    node_detail_for(app_access_token, &child.node_token, host)
+                        .await?
+                        .map(|detail| detail.url)
+                        .unwrap_or_default()
+                }
                 _ => String::new(),
             };
             self.nodes.push(WikiNode {

@@ -197,15 +197,6 @@
 							</button>
 						</ButtonStyled>
 						<ButtonStyled
-							v-if="tab === 'history' && isSuccessfulUpgradeJob(job)"
-							color="brand"
-							size="small"
-						>
-							<button @click="router.push(upgradeResultLocation(job))">
-								<CheckCircleIcon />{{ formatMessage(messages.viewUpgradeResult) }}
-							</button>
-						</ButtonStyled>
-						<ButtonStyled
 							v-if="job.instance_id && !job.instance_deleted && job.status !== 'waiting_for_user'"
 							type="outlined"
 							size="small"
@@ -473,7 +464,6 @@ import {
 	reconcileDownloadFocus,
 	stopDownloadFocusAutoFollow,
 } from './download-focus'
-import { isSuccessfulUpgradeJob, upgradeResultLocation } from './instance/upgrade/result'
 
 type DownloadItem = InstallJobSnapshot['items'][number]
 
@@ -527,10 +517,6 @@ const messages = defineMessages({
 	},
 	copyDiagnostics: { id: 'app.downloads.copy-diagnostics', defaultMessage: 'Copy diagnostics' },
 	upgrade: { id: 'app.downloads.operation.upgrade', defaultMessage: 'Upgrade' },
-	viewUpgradeResult: {
-		id: 'app.downloads.view-upgrade-result',
-		defaultMessage: 'View upgrade result',
-	},
 	openInstance: { id: 'app.downloads.open-instance', defaultMessage: 'Open instance' },
 	instanceDeleted: { id: 'app.downloads.instance-deleted', defaultMessage: 'Instance deleted' },
 	details: { id: 'app.downloads.details', defaultMessage: 'Details' },

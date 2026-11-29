@@ -852,7 +852,9 @@ impl Credentials {
                 if matches!(&*error.raw, ErrorKind::CredentialsExpired { .. }) {
                     return Err(error);
                 }
-                tracing::warn!("Could not confirm the society session: {error}");
+                tracing::warn!(
+                    "Could not confirm the society session: {error}"
+                );
             }
 
             let res = creds.refresh(exec).await;
