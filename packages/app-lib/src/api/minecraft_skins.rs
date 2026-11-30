@@ -299,6 +299,8 @@ fn can_access_society_wardrobe(credentials: &Credentials) -> bool {
             .is_some_and(|account| account.login.is_empty())
 }
 
+pub use sitmc_site::SiteSkinLimits;
+
 /// Gets the capes for the selected Minecraft profile.
 /// Only one cape can be equipped.
 #[tracing::instrument]
@@ -341,6 +343,31 @@ pub async fn get_available_capes() -> crate::Result<Vec<Cape>> {
             ),
         })
         .collect())
+}
+
+/// Returns upload limit metadata advertised by the society skin site, if any.
+///
+/// Reuses the cached wardrobe listing so reading limits costs no extra HTTP
+/// requests; returns `Ok(None)` for non-society accounts or older server plugin
+/// builds that do not emit `limits`.
+#[tracing::instrument]
+pub async fn get_society_skin_limits() -> crate::Result<Option<SiteSkinLimits>>
+{
+    let state = State::get().await?;
+    let Some(selected_credentials) =
+        Credentials::get_default_credential(&state.pool).await?
+    else {
+        return Ok(None);
+    };
+
+    if !can_access_society_wardrobe(&selected_credentials) {
+        return Ok(None);
+    }
+
+    Ok(sitmc_site::fetch_skins(&selected_credentials)
+        .await
+        .ok()
+        .and_then(|site| site.limits))
 }
 
 /// Gets the skins for the selected Minecraft profile.

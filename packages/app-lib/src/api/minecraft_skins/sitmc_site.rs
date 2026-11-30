@@ -15,7 +15,7 @@
 //! - `DELETE {site}/api/launcher/skins` with `{player, tid}`
 
 use bytes::Bytes;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex as AsyncMutex;
@@ -49,11 +49,21 @@ struct SitePlayerView {
     cape: Option<SiteTextureView>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct SiteSkinLimits {
+    #[serde(default)]
+    pub max_texture_width: Option<u32>,
+    #[serde(default)]
+    pub max_upload_file_size_kb: Option<u32>,
+}
+
 #[derive(Debug, Deserialize)]
 struct SiteSkinsResponse {
     player: SitePlayerView,
     #[serde(default)]
     textures: Vec<SiteTextureView>,
+    #[serde(default)]
+    limits: Option<SiteSkinLimits>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -140,6 +150,7 @@ pub struct SiteSkins {
     pub equipped_cape_tid: Option<i64>,
     pub skins: Vec<Skin>,
     pub capes: Vec<Cape>,
+    pub limits: Option<SiteSkinLimits>,
 }
 
 impl Clone for SiteSkins {
@@ -150,6 +161,7 @@ impl Clone for SiteSkins {
             equipped_cape_tid: self.equipped_cape_tid,
             skins: self.skins.clone(),
             capes: self.capes.clone(),
+            limits: self.limits.clone(),
         }
     }
 }
@@ -398,6 +410,7 @@ async fn list_skins(
         equipped_cape_tid: cape_tid,
         skins,
         capes,
+        limits: body.limits,
     };
     store_skins(&skins.player_name, &skins);
 
@@ -675,5 +688,26 @@ mod tests {
         assert_eq!(cape_texture_id(&cape), Some(545));
         assert_eq!(cape.name.as_ref(), "Club Cape");
         assert!(!cape.is_equipped);
+    }
+
+    #[test]
+    fn site_skins_response_parses_with_and_without_limits() {
+        let legacy: SiteSkinsResponse = serde_json::from_str(
+            r#"{"player":{"name":"Steve","skin":null,"cape":null},"textures":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.limits, None);
+
+        let updated: SiteSkinsResponse = serde_json::from_str(
+            r#"{"player":{"name":"Steve","skin":null,"cape":null},"textures":[],"limits":{"max_texture_width":8192,"max_upload_file_size_kb":2048}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            updated.limits,
+            Some(SiteSkinLimits {
+                max_texture_width: Some(8192),
+                max_upload_file_size_kb: Some(2048),
+            })
+        );
     }
 }

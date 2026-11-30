@@ -44,7 +44,7 @@ import { getSocietySignInMethod } from '@/helpers/accounts'
 import { check_reachable, get_default_user, users } from '@/helpers/auth'
 import type { RenderResult } from '@/helpers/rendering/batch-skin-renderer.ts'
 import { skinBlobUrlMap } from '@/helpers/rendering/batch-skin-renderer.ts'
-import type { Cape, PngDimensions, Skin, SkinTextureUrl } from '@/helpers/skins.ts'
+import type { Cape, PngDimensions, SiteSkinLimits, Skin, SkinTextureUrl } from '@/helpers/skins.ts'
 import {
 	equip_skin,
 	equip_society_appearance,
@@ -55,12 +55,14 @@ import {
 	get_available_skins,
 	get_cape_preview_texture,
 	get_normalized_skin_texture,
+	get_society_skin_limits,
 	normalize_skin_texture,
 	readPngDimensions,
 	remove_custom_skin,
 	remove_society_cape,
 	save_custom_skin,
 	set_custom_skin_order,
+	SOCIETY_CAPE_MAX_WIDTH,
 	validateLocalPngDataUrl,
 } from '@/helpers/skins.ts'
 import { useTheming } from '@/store/state'
@@ -304,6 +306,11 @@ const { addNotification, handleError } = notifications
 const themeStore = useTheming()
 const skins = ref<Skin[]>([])
 const capes = ref<Cape[]>([])
+const societySkinLimits = ref<SiteSkinLimits | null>(null)
+const maxSocietyCapeWidth = computed(() => {
+	const advertised = societySkinLimits.value?.max_texture_width
+	return typeof advertised === 'number' && advertised >= 64 ? advertised : SOCIETY_CAPE_MAX_WIDTH
+})
 const { browserOffline, offline, setNetworkReachable } = useNetworkStatus()
 
 const accountsCard = inject('accountsCard') as Ref<typeof AccountsCard>
@@ -435,7 +442,8 @@ const capeMessages = defineMessages({
 	added: { id: 'app.skins.capes.added', defaultMessage: 'Cape added to your closet' },
 	addedResized: {
 		id: 'app.skins.capes.added-resized',
-		defaultMessage: 'Scaled from {width}×{height} to 1024×512 to match the skin site API limit.',
+		defaultMessage:
+			'Scaled from {width}×{height} to {maxWidth}×{maxHeight} to match the skin site API limit.',
 	},
 	deleteButton: { id: 'app.skins.capes.delete-button', defaultMessage: 'Delete cape' },
 	deleteTitle: {
@@ -617,7 +625,11 @@ async function processCapeFileBuffer(buffer: Uint8Array | ArrayBuffer, suggested
 	}
 }
 
-function onCapeSaved(payload: { cape: Cape; resizedFrom?: PngDimensions }) {
+function onCapeSaved(payload: {
+	cape: Cape
+	resizedFrom?: PngDimensions
+	resizedTo?: PngDimensions
+}) {
 	const uploadedCape = payload.cape
 	const existingIndex = capes.value.findIndex((cape) => cape.id === uploadedCape.id)
 	if (existingIndex === -1) {
@@ -637,6 +649,8 @@ function onCapeSaved(payload: { cape: Cape; resizedFrom?: PngDimensions }) {
 			? formatMessage(capeMessages.addedResized, {
 					width: payload.resizedFrom.width,
 					height: payload.resizedFrom.height,
+					maxWidth: payload.resizedTo?.width ?? maxSocietyCapeWidth.value,
+					maxHeight: payload.resizedTo?.height ?? Math.floor(maxSocietyCapeWidth.value / 2),
 				})
 			: undefined,
 	})
@@ -748,6 +762,7 @@ async function deleteSkin() {
 async function loadCapes() {
 	if (isClassicSocietySession.value) {
 		capes.value = []
+		societySkinLimits.value = null
 		return
 	}
 	const accountId = currentUserId.value
@@ -755,6 +770,11 @@ async function loadCapes() {
 		const loadedCapes = (await get_available_capes()) ?? []
 		if (accountId !== currentUserId.value || isClassicSocietySession.value) return
 		capes.value = loadedCapes
+		if (isSocietySkinSite.value) {
+			societySkinLimits.value = await get_society_skin_limits().catch(() => null)
+		} else {
+			societySkinLimits.value = null
+		}
 		console.info(`[skins] loaded ${capes.value.length} capes`)
 	} catch (error) {
 		if (accountId !== currentUserId.value || isClassicSocietySession.value) return
@@ -1576,6 +1596,7 @@ await refreshSelectedAccount()
 		ref="addCapeModal"
 		:skin-src="skinTexture || ''"
 		:variant="skinVariant"
+		:max-cape-width="maxSocietyCapeWidth"
 		:describe-error="describeSiteError"
 		@saved="onCapeSaved"
 	/>

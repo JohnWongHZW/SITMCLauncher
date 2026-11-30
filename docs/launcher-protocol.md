@@ -879,11 +879,16 @@ GET {site}/api/launcher/skins?player=<角色名>
   },
   "textures": [
     { "tid": 12, "name": "my skin", "type": "steve", "model": "default", "public": true, "url": "https://skin.sitmc.club/textures/<sha256>" }
-  ]
+  ],
+  "limits": {
+    "max_texture_width": 8192,
+    "max_upload_file_size_kb": 1024
+  }
 }
 ```
 
 - `textures` 是该账户**衣柜**里的全部贴图（`user_closet`），启动器把它当作"我的皮肤"列表。
+- `limits`（可选，向后兼容）：服务端插件升级后返回当前站点的 `max_texture_width` 与 `max_upload_file_size_kb`，启动器据此动态判断本地上传尺寸上限，缺省时按旧接口的 `1024` 像素上限做兜底提示。
 - `type` 取 `steve` / `alex` / `cape`；`model` 为 `default`（宽）或 `slim`（细），与启动器的 Classic / Slim 变体一一对应。
 - `url` 指向站点自己的静态贴图路由（`/textures/{hash}`），因此贴图的可见性与站点既有行为一致。
 

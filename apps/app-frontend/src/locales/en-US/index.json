@@ -5760,7 +5760,7 @@
     "message": "Cape added to your closet"
   },
   "app.skins.capes.added-resized": {
-    "message": "Scaled from {width}×{height} to 1024×512 to match the skin site API limit."
+    "message": "Scaled from {width}×{height} to {maxWidth}×{maxHeight} to match the skin site API limit."
   },
   "app.skins.capes.applied": {
     "message": "Cape updated"
@@ -5790,13 +5790,13 @@
     "message": "Adding a cape"
   },
   "app.skins.capes.modal.auto-resize-option": {
-    "message": "Automatically resize to 1024×512 if rejected by the API limit"
+    "message": "Automatically resize to {maxWidth}×{maxHeight} if rejected by the API limit"
   },
   "app.skins.capes.modal.detected-dimensions": {
     "message": "Current size: {width}×{height}"
   },
   "app.skins.capes.modal.format-hint": {
-    "message": "PNG cape texture in 2:1 multiples of 64x32 (up to 1024x512)."
+    "message": "PNG cape texture in 2:1 multiples of 64x32 (up to {maxWidth}×{maxHeight})."
   },
   "app.skins.capes.modal.name-placeholder": {
     "message": "Leave blank to generate automatically"
@@ -5808,7 +5808,7 @@
     "message": "Upload original on the web skin site"
   },
   "app.skins.capes.modal.oversized-notice": {
-    "message": "This cape is {width}×{height}, which exceeds the skin site launcher API limit of 1024×512. The original file will be tried first; if rejected, it can be scaled down to 1024×512 automatically, or you can upload the original on the web skin site."
+    "message": "This cape is {width}×{height}, which exceeds the skin site launcher API limit of {maxWidth}×{maxHeight}. The original file will be tried first; if rejected, it can be scaled down to {maxWidth}×{maxHeight} automatically, or you can upload the original on the web skin site."
   },
   "app.skins.capes.modal.upload-first-tooltip": {
     "message": "Select a cape PNG first!"

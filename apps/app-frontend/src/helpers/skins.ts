@@ -24,6 +24,11 @@ export interface Cape {
 	is_equipped: boolean
 }
 
+export interface SiteSkinLimits {
+	max_texture_width?: number | null
+	max_upload_file_size_kb?: number | null
+}
+
 export type SkinModel = 'CLASSIC' | 'SLIM' | 'UNKNOWN'
 export type SkinSource = 'default' | 'custom_external' | 'custom'
 
@@ -236,6 +241,10 @@ export async function resizeCapePngToMax(
 
 export async function get_available_capes(): Promise<Cape[]> {
 	return invoke('plugin:minecraft-skins|get_available_capes', {})
+}
+
+export async function get_society_skin_limits(): Promise<SiteSkinLimits | null> {
+	return invoke('plugin:minecraft-skins|get_society_skin_limits', {})
 }
 
 export async function equip_society_cape(capeId: string | null): Promise<void> {

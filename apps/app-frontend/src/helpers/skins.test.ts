@@ -40,11 +40,15 @@ test('readPngDimensions parses IHDR dimensions and rejects non-PNG or out-of-ran
 	assert.throws(() => readPngDimensions(makeMinimalPngHeader(8192, 4096)))
 })
 
-test('canDownscaleCapeForSociety flags only 2:1 capes wider than 1024px', () => {
+test('canDownscaleCapeForSociety respects default 1024px and server-advertised limits', () => {
 	assert.equal(canDownscaleCapeForSociety({ width: 1280, height: 640 }), true)
 	assert.equal(canDownscaleCapeForSociety({ width: 2048, height: 1024 }), true)
 	assert.equal(canDownscaleCapeForSociety({ width: 1024, height: 512 }), false)
 	assert.equal(canDownscaleCapeForSociety({ width: 512, height: 256 }), false)
 	assert.equal(canDownscaleCapeForSociety({ width: 1280, height: 1280 }), false)
 	assert.equal(canDownscaleCapeForSociety(null), false)
+	// Upgraded sitmc-launcher server plugin advertises Blessing Skin's max_texture_width (e.g. 8192)
+	assert.equal(canDownscaleCapeForSociety({ width: 1280, height: 640 }, 8192), false)
+	assert.equal(canDownscaleCapeForSociety({ width: 2048, height: 1024 }, 8192), false)
+	assert.equal(canDownscaleCapeForSociety({ width: 4096, height: 2048 }, 2048), true)
 })

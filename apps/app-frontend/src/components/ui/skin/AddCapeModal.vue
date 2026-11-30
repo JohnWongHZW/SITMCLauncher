@@ -66,7 +66,12 @@
 						@change="onFileInputChange"
 					/>
 					<p class="mb-0 mt-2 text-xs text-secondary">
-						{{ formatMessage(messages.formatHint) }}
+						{{
+							formatMessage(messages.formatHint, {
+								maxWidth: effectiveMaxWidth,
+								maxHeight: effectiveMaxHeight,
+							})
+						}}
 					</p>
 					<div
 						v-if="isOversizedCape && capeDimensions"
@@ -77,18 +82,22 @@
 								formatMessage(messages.oversizedNotice, {
 									width: capeDimensions.width,
 									height: capeDimensions.height,
+									maxWidth: effectiveMaxWidth,
+									maxHeight: effectiveMaxHeight,
 								})
 							}}
 						</p>
-						<label class="flex cursor-pointer items-center gap-2 text-contrast">
-							<input
-								v-model="autoResizeOversized"
-								type="checkbox"
-								:disabled="isSaving"
-								class="accent-brand"
-							/>
-							<span>{{ formatMessage(messages.autoResizeOption) }}</span>
-						</label>
+						<Checkbox
+							v-model="autoResizeOversized"
+							:label="
+								formatMessage(messages.autoResizeOption, {
+									maxWidth: effectiveMaxWidth,
+									maxHeight: effectiveMaxHeight,
+								})
+							"
+							label-class="text-xs leading-snug text-contrast"
+							:disabled="isSaving"
+						/>
 						<div>
 							<button
 								type="button"
@@ -132,6 +141,7 @@
 import { CheckIcon, ExternalIcon, SpinnerIcon, UploadIcon, XIcon } from '@modrinth/assets'
 import {
 	ButtonStyled,
+	Checkbox,
 	commonMessages,
 	defineMessages,
 	injectNotificationManager,
@@ -151,6 +161,7 @@ import {
 	readPngDimensions,
 	resizeCapePngToMax,
 	type SkinModel,
+	SOCIETY_CAPE_MAX_WIDTH,
 	upload_society_cape,
 	validateLocalPngDataUrl,
 } from '@/helpers/skins.ts'
@@ -158,11 +169,15 @@ import {
 const props = defineProps<{
 	skinSrc?: string
 	variant?: SkinModel
+	maxCapeWidth?: number
 	describeError?: (error: unknown) => { title: string; text: string }
 }>()
 
 const emit = defineEmits<{
-	(event: 'saved', payload: { cape: Cape; resizedFrom?: PngDimensions }): void
+	(
+		event: 'saved',
+		payload: { cape: Cape; resizedFrom?: PngDimensions; resizedTo?: PngDimensions },
+	): void
 }>()
 
 const messages = defineMessages({
@@ -192,16 +207,16 @@ const messages = defineMessages({
 	},
 	formatHint: {
 		id: 'app.skins.capes.modal.format-hint',
-		defaultMessage: 'PNG cape texture in 2:1 multiples of 64x32 (up to 1024x512).',
+		defaultMessage: 'PNG cape texture in 2:1 multiples of 64x32 (up to {maxWidth}×{maxHeight}).',
 	},
 	oversizedNotice: {
 		id: 'app.skins.capes.modal.oversized-notice',
 		defaultMessage:
-			'This cape is {width}×{height}, which exceeds the skin site launcher API limit of 1024×512. The original file will be tried first; if rejected, it can be scaled down to 1024×512 automatically, or you can upload the original on the web skin site.',
+			'This cape is {width}×{height}, which exceeds the skin site launcher API limit of {maxWidth}×{maxHeight}. The original file will be tried first; if rejected, it can be scaled down to {maxWidth}×{maxHeight} automatically, or you can upload the original on the web skin site.',
 	},
 	autoResizeOption: {
 		id: 'app.skins.capes.modal.auto-resize-option',
-		defaultMessage: 'Automatically resize to 1024×512 if rejected by the API limit',
+		defaultMessage: 'Automatically resize to {maxWidth}×{maxHeight} if rejected by the API limit',
 	},
 	openWebUpload: {
 		id: 'app.skins.capes.modal.open-web-upload',
@@ -233,7 +248,11 @@ const capeDimensions = ref<PngDimensions | null>(null)
 const autoResizeOversized = ref(true)
 const isSaving = ref(false)
 
-const isOversizedCape = computed(() => canDownscaleCapeForSociety(capeDimensions.value))
+const effectiveMaxWidth = computed(() => Math.max(64, props.maxCapeWidth ?? SOCIETY_CAPE_MAX_WIDTH))
+const effectiveMaxHeight = computed(() => Math.floor(effectiveMaxWidth.value / 2))
+const isOversizedCape = computed(() =>
+	canDownscaleCapeForSociety(capeDimensions.value, effectiveMaxWidth.value),
+)
 const disableSave = computed(() => !capeBytes.value || !previewCapeUrl.value)
 
 const saveTooltip = computed(() => {
@@ -344,9 +363,15 @@ async function save() {
 			) {
 				throw firstError
 			}
-			const resizedBytes = await resizeCapePngToMax(previewCapeUrl.value)
+			const targetWidth = effectiveMaxWidth.value
+			const targetHeight = effectiveMaxHeight.value
+			const resizedBytes = await resizeCapePngToMax(previewCapeUrl.value, targetWidth, targetHeight)
 			const uploaded = await upload_society_cape(resizedBytes, capeName.value)
-			emit('saved', { cape: uploaded, resizedFrom: { ...capeDimensions.value } })
+			emit('saved', {
+				cape: uploaded,
+				resizedFrom: { ...capeDimensions.value },
+				resizedTo: { width: targetWidth, height: targetHeight },
+			})
 			hide()
 		}
 	} catch (error) {

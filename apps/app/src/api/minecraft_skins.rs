@@ -2,13 +2,14 @@ use crate::api::Result;
 
 use std::path::Path;
 use theseus::minecraft_skins::{
-    self, Bytes, Cape, MinecraftSkinVariant, Skin, UrlOrBlob,
+    self, Bytes, Cape, MinecraftSkinVariant, SiteSkinLimits, Skin, UrlOrBlob,
 };
 
 pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
     tauri::plugin::Builder::new("minecraft-skins")
         .invoke_handler(tauri::generate_handler![
             get_available_capes,
+            get_society_skin_limits,
             get_available_skins,
             add_and_equip_custom_skin,
             equip_skin,
@@ -35,6 +36,11 @@ pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 #[tauri::command]
 pub async fn get_available_capes() -> Result<Vec<Cape>> {
     Ok(minecraft_skins::get_available_capes().await?)
+}
+
+#[tauri::command]
+pub async fn get_society_skin_limits() -> Result<Option<SiteSkinLimits>> {
+    Ok(minecraft_skins::get_society_skin_limits().await?)
 }
 
 /// `invoke('plugin:minecraft-skins|get_available_skins')`

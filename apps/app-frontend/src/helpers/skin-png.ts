@@ -36,10 +36,10 @@ export function readPngDimensions(bytes: Uint8Array): PngDimensions {
 	return { width, height }
 }
 
-export function canDownscaleCapeForSociety(dimensions: PngDimensions | null | undefined): boolean {
-	return (
-		!!dimensions &&
-		dimensions.width > SOCIETY_CAPE_MAX_WIDTH &&
-		dimensions.width === dimensions.height * 2
-	)
+export function canDownscaleCapeForSociety(
+	dimensions: PngDimensions | null | undefined,
+	maxWidth = SOCIETY_CAPE_MAX_WIDTH,
+): boolean {
+	const limit = Math.max(64, maxWidth)
+	return !!dimensions && dimensions.width > limit && dimensions.width === dimensions.height * 2
 }

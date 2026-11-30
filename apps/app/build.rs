@@ -215,6 +215,7 @@ fn main() {
                 InlinedPlugin::new()
                     .commands(&[
                         "get_available_capes",
+                        "get_society_skin_limits",
                         "get_available_skins",
                         "add_and_equip_custom_skin",
                         "equip_skin",
