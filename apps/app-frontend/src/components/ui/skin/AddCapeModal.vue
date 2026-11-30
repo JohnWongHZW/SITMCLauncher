@@ -207,20 +207,20 @@ const messages = defineMessages({
 	},
 	formatHint: {
 		id: 'app.skins.capes.modal.format-hint',
-		defaultMessage: 'PNG cape texture in 2:1 multiples of 64x32 (up to {maxWidth}×{maxHeight}).',
+		defaultMessage: '2:1 PNG cape texture (multiples of 64×32, up to {maxWidth}×{maxHeight}).',
 	},
 	oversizedNotice: {
 		id: 'app.skins.capes.modal.oversized-notice',
 		defaultMessage:
-			'This cape is {width}×{height}, which exceeds the skin site launcher API limit of {maxWidth}×{maxHeight}. The original file will be tried first; if rejected, it can be scaled down to {maxWidth}×{maxHeight} automatically, or you can upload the original on the web skin site.',
+			'This texture is {width}×{height}, above the API limit ({maxWidth}×{maxHeight}). The original will be tried first, with optional auto-resize or web upload.',
 	},
 	autoResizeOption: {
 		id: 'app.skins.capes.modal.auto-resize-option',
-		defaultMessage: 'Automatically resize to {maxWidth}×{maxHeight} if rejected by the API limit',
+		defaultMessage: 'Auto-resize to {maxWidth}×{maxHeight} if rejected',
 	},
 	openWebUpload: {
 		id: 'app.skins.capes.modal.open-web-upload',
-		defaultMessage: 'Upload original on the web skin site',
+		defaultMessage: 'Upload original on web',
 	},
 	savingTooltip: {
 		id: 'app.skins.modal.saving-tooltip',

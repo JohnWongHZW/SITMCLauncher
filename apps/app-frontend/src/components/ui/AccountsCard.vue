@@ -349,7 +349,7 @@ async function setEquippedSkin(skin: Skin) {
 	equippedSkin.value = skin
 
 	try {
-		const headUrl = await getPlayerHeadUrl(skin)
+		const headUrl = await getPlayerHeadUrl(skin, { forceRefresh: true })
 		headUrlCache.value = new Map(headUrlCache.value).set(skin.texture_key, headUrl)
 		if (selectedUser) {
 			cacheAccountHead(selectedUser, skin, headUrl)

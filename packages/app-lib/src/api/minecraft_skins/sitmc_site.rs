@@ -549,6 +549,7 @@ pub async fn delete_texture(
         return Err(site_error(response).await);
     }
     invalidate_skins();
+    credentials.invalidate_online_profile().await;
 
     Ok(())
 }
@@ -625,6 +626,9 @@ pub async fn equip_texture(
         return Err(site_error(response).await);
     }
     invalidate_skins();
+    if skin_tid.is_some() {
+        credentials.invalidate_online_profile().await;
+    }
 
     Ok(())
 }

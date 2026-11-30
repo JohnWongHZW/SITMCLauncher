@@ -140,6 +140,9 @@
   "app.action-bar.no-instances-running": {
     "message": "No instances running"
   },
+  "app.action-bar.instance-running": {
+    "message": "{name} is now running"
+  },
   "app.action-bar.notifications": {
     "message": "Notifications"
   },
@@ -5739,7 +5742,7 @@
     "message": "Drag and drop"
   },
   "app.skins.appearance-applied.text": {
-    "message": "Your skin and cape changes have been applied together."
+    "message": "Selected skin and cape have been applied."
   },
   "app.skins.appearance-applied.title": {
     "message": "Skin and cape updated"
@@ -5760,7 +5763,7 @@
     "message": "Cape added to your closet"
   },
   "app.skins.capes.added-resized": {
-    "message": "Scaled from {width}×{height} to {maxWidth}×{maxHeight} to match the skin site API limit."
+    "message": "Resized from {width}×{height} to {maxWidth}×{maxHeight} and uploaded."
   },
   "app.skins.capes.applied": {
     "message": "Cape updated"
@@ -5784,19 +5787,19 @@
     "message": "You have no saved capes."
   },
   "app.skins.capes.error.invalid-size": {
-    "message": "Texture dimensions were rejected by the skin site launcher API (capes must be 2:1 multiples of 64×32 up to 1024×512). Enable auto-resize or upload the original on the web skin site."
+    "message": "Texture size exceeds the API limit (2:1 up to {maxWidth}×{maxHeight}). Enable auto-resize or upload the original on the web site."
   },
   "app.skins.capes.modal.add-title": {
     "message": "Adding a cape"
   },
   "app.skins.capes.modal.auto-resize-option": {
-    "message": "Automatically resize to {maxWidth}×{maxHeight} if rejected by the API limit"
+    "message": "Auto-resize to {maxWidth}×{maxHeight} if rejected"
   },
   "app.skins.capes.modal.detected-dimensions": {
     "message": "Current size: {width}×{height}"
   },
   "app.skins.capes.modal.format-hint": {
-    "message": "PNG cape texture in 2:1 multiples of 64x32 (up to {maxWidth}×{maxHeight})."
+    "message": "2:1 PNG cape texture (multiples of 64×32, up to {maxWidth}×{maxHeight})."
   },
   "app.skins.capes.modal.name-placeholder": {
     "message": "Leave blank to generate automatically"
@@ -5805,10 +5808,10 @@
     "message": "Cape name"
   },
   "app.skins.capes.modal.open-web-upload": {
-    "message": "Upload original on the web skin site"
+    "message": "Upload original on web"
   },
   "app.skins.capes.modal.oversized-notice": {
-    "message": "This cape is {width}×{height}, which exceeds the skin site launcher API limit of {maxWidth}×{maxHeight}. The original file will be tried first; if rejected, it can be scaled down to {maxWidth}×{maxHeight} automatically, or you can upload the original on the web skin site."
+    "message": "This texture is {width}×{height}, above the API limit ({maxWidth}×{maxHeight}). The original will be tried first, with optional auto-resize or web upload."
   },
   "app.skins.capes.modal.upload-first-tooltip": {
     "message": "Select a cape PNG first!"
@@ -5934,58 +5937,58 @@
     "message": "Please sign in"
   },
   "app.skins.site-error.auth.text": {
-    "message": "The skin site no longer accepts your session. Sign in again from the account menu."
+    "message": "Please sign in again from the account menu in the top bar."
   },
   "app.skins.site-error.auth.title": {
-    "message": "Sign in again to manage your skins"
+    "message": "Session expired"
   },
   "app.skins.site-error.classic-square.text": {
-    "message": "This is a standard 64×64 Steve (wide-arm) skin, but the skin site launcher plugin currently only accepts 2:1 (64×32) for Steve uploads. Please upload it on the web skin site instead."
+    "message": "The current skin site API only accepts 64×32 for wide-arm skins. Please upload it on the web site instead."
   },
   "app.skins.site-error.classic-square.title": {
-    "message": "The launcher upload API currently rejects 64×64 wide-arm skins"
+    "message": "64×64 wide-arm skins are not supported here yet"
   },
   "app.skins.site-error.generic.text": {
-    "message": "The skin site answered: {detail}"
+    "message": "Skin site response: {detail}"
   },
   "app.skins.site-error.generic.title": {
-    "message": "The skin site refused that"
+    "message": "Operation failed"
   },
   "app.skins.site-error.missing.text": {
-    "message": "The site does not have this texture any more. Reload the page and pick another one."
+    "message": "This texture was removed from the skin site. Refresh the page and try again."
   },
   "app.skins.site-error.missing.title": {
-    "message": "That skin is no longer on the site"
+    "message": "Texture not found"
   },
   "app.skins.site-error.rejected.text": {
-    "message": "The site refused the texture. It has to be a PNG that follows the size rules it shows on its upload page."
+    "message": "Make sure the file is a valid PNG that meets the skin site size rules."
   },
   "app.skins.site-error.rejected.title": {
-    "message": "The skin site rejected this texture"
+    "message": "Invalid texture"
   },
   "app.skins.site-error.server.text": {
-    "message": "The site reported an error. Try again later."
+    "message": "The skin site returned an error. Please try again later."
   },
   "app.skins.site-error.server.title": {
-    "message": "The skin site failed to apply that"
+    "message": "Skin site error"
   },
   "app.skins.site-error.timeout.text": {
-    "message": "The request timed out. Try again in a moment — your skin was not changed."
+    "message": "The skin site took too long to respond. Please try again later."
   },
   "app.skins.site-error.timeout.title": {
-    "message": "The skin site is too slow to answer"
+    "message": "Request timed out"
   },
   "app.skins.site-error.too-many-changes.text": {
-    "message": "You are changing your skin too often. Wait a moment before trying again."
+    "message": "Too many skin changes in a short time. Please wait a moment and try again."
   },
   "app.skins.site-error.too-many-changes.title": {
-    "message": "Too many changes at once"
+    "message": "Too many requests"
   },
   "app.skins.site-error.unreachable.text": {
-    "message": "The skin site did not answer. Check your connection and try again — your skin was not changed."
+    "message": "No response from the skin site. Check your network and try again."
   },
   "app.skins.site-error.unreachable.title": {
-    "message": "Cannot reach the skin site"
+    "message": "Unable to reach skin site"
   },
   "app.skins.third-party-account.description": {
     "message": "Skins for this account are managed by its Yggdrasil provider. Open the provider website to change them."

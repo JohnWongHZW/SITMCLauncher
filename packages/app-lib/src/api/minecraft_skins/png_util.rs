@@ -142,7 +142,7 @@ pub async fn normalize_skin_texture_for_preview(
 }
 
 const MAX_CAPE_PNG_BYTES: u64 = 16 * 1024 * 1024;
-const MAX_CAPE_TEXTURE_DIMENSION: u32 = 4096;
+const MAX_CAPE_TEXTURE_DIMENSION: u32 = 8192;
 
 /// Loads the cape atlas intact so high-resolution capes keep their UV layout.
 pub async fn load_cape_preview_texture(texture: &Url) -> crate::Result<Bytes> {

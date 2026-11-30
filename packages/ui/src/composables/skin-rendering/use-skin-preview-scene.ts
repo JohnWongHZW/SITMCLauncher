@@ -93,6 +93,7 @@ function getVisibleMeshBox(root: THREE.Object3D): THREE.Box3 | null {
 
 		const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
 		if (materials.length && materials.every((material) => material.visible === false)) return
+		if (mesh.name === 'Cape' || materials.some((material) => material.name === 'cape')) return
 
 		if (!mesh.geometry.boundingBox) {
 			mesh.geometry.computeBoundingBox()

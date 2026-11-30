@@ -173,80 +173,76 @@ const messages = defineMessages({
 	},
 	siteUnreachableTitle: {
 		id: 'app.skins.site-error.unreachable.title',
-		defaultMessage: 'Cannot reach the skin site',
+		defaultMessage: 'Unable to reach skin site',
 	},
 	siteUnreachableText: {
 		id: 'app.skins.site-error.unreachable.text',
-		defaultMessage:
-			'The skin site did not answer. Check your connection and try again — your skin was not changed.',
+		defaultMessage: 'No response from the skin site. Check your network and try again.',
 	},
 	siteTimeoutTitle: {
 		id: 'app.skins.site-error.timeout.title',
-		defaultMessage: 'The skin site is too slow to answer',
+		defaultMessage: 'Request timed out',
 	},
 	siteTimeoutText: {
 		id: 'app.skins.site-error.timeout.text',
-		defaultMessage: 'The request timed out. Try again in a moment — your skin was not changed.',
+		defaultMessage: 'The skin site took too long to respond. Please try again later.',
 	},
 	siteTooManyChangesTitle: {
 		id: 'app.skins.site-error.too-many-changes.title',
-		defaultMessage: 'Too many changes at once',
+		defaultMessage: 'Too many requests',
 	},
 	siteTooManyChangesText: {
 		id: 'app.skins.site-error.too-many-changes.text',
-		defaultMessage: 'You are changing your skin too often. Wait a moment before trying again.',
+		defaultMessage: 'Too many skin changes in a short time. Please wait a moment and try again.',
 	},
 	siteAuthTitle: {
 		id: 'app.skins.site-error.auth.title',
-		defaultMessage: 'Sign in again to manage your skins',
+		defaultMessage: 'Session expired',
 	},
 	siteAuthText: {
 		id: 'app.skins.site-error.auth.text',
-		defaultMessage:
-			'The skin site no longer accepts your session. Sign in again from the account menu.',
+		defaultMessage: 'Please sign in again from the account menu in the top bar.',
 	},
 	siteRejectedTitle: {
 		id: 'app.skins.site-error.rejected.title',
-		defaultMessage: 'The skin site rejected this texture',
+		defaultMessage: 'Invalid texture',
 	},
 	siteRejectedText: {
 		id: 'app.skins.site-error.rejected.text',
-		defaultMessage:
-			'The site refused the texture. It has to be a PNG that follows the size rules it shows on its upload page.',
+		defaultMessage: 'Make sure the file is a valid PNG that meets the skin site size rules.',
 	},
 	siteClassicSquareTitle: {
 		id: 'app.skins.site-error.classic-square.title',
-		defaultMessage: 'The launcher upload API currently rejects 64×64 wide-arm skins',
+		defaultMessage: '64×64 wide-arm skins are not supported here yet',
 	},
 	siteClassicSquareText: {
 		id: 'app.skins.site-error.classic-square.text',
 		defaultMessage:
-			'This is a standard 64×64 Steve (wide-arm) skin, but the skin site launcher plugin currently only accepts 2:1 (64×32) for Steve uploads. Please upload it on the web skin site instead.',
+			'The current skin site API only accepts 64×32 for wide-arm skins. Please upload it on the web site instead.',
 	},
 	siteMissingTitle: {
 		id: 'app.skins.site-error.missing.title',
-		defaultMessage: 'That skin is no longer on the site',
+		defaultMessage: 'Texture not found',
 	},
 	siteMissingText: {
 		id: 'app.skins.site-error.missing.text',
-		defaultMessage:
-			'The site does not have this texture any more. Reload the page and pick another one.',
+		defaultMessage: 'This texture was removed from the skin site. Refresh the page and try again.',
 	},
 	siteServerTitle: {
 		id: 'app.skins.site-error.server.title',
-		defaultMessage: 'The skin site failed to apply that',
+		defaultMessage: 'Skin site error',
 	},
 	siteServerText: {
 		id: 'app.skins.site-error.server.text',
-		defaultMessage: 'The site reported an error. Try again later.',
+		defaultMessage: 'The skin site returned an error. Please try again later.',
 	},
 	siteGenericTitle: {
 		id: 'app.skins.site-error.generic.title',
-		defaultMessage: 'The skin site refused that',
+		defaultMessage: 'Operation failed',
 	},
 	siteGenericText: {
 		id: 'app.skins.site-error.generic.text',
-		defaultMessage: 'The skin site answered: {detail}',
+		defaultMessage: 'Skin site response: {detail}',
 	},
 	skinAppliedTitle: {
 		id: 'app.skins.applied.title',
@@ -262,7 +258,7 @@ const messages = defineMessages({
 	},
 	appearanceAppliedText: {
 		id: 'app.skins.appearance-applied.text',
-		defaultMessage: 'Your skin and cape changes have been applied together.',
+		defaultMessage: 'Selected skin and cape have been applied.',
 	},
 	cooldown: {
 		id: 'app.skins.cooldown',
@@ -297,6 +293,13 @@ const addCapeButton = useTemplateRef<{ getRootElement: () => HTMLElement | null 
 const deleteCapeModal = useTemplateRef('deleteCapeModal')
 const skinSectionList = useTemplateRef<VirtualSkinSectionListExpose>('skinSectionList')
 const skinPreviewArea = useTemplateRef<HTMLElement>('skinPreviewArea')
+const skinPreviewRenderer = useTemplateRef<InstanceType<typeof SkinPreviewRenderer>>(
+	'skinPreviewRenderer',
+)
+
+const SKIN_FRONT_ROTATION = Math.PI / 8
+const SKIN_BACK_ROTATION = Math.PI + Math.PI / 8
+const SKIN_PREVIEW_FIT_PADDING = { top: 0.25, right: 0.14, bottom: 0.3, left: 0.14 } as const
 
 const { formatMessage } = useVIntl()
 const router = useRouter()
@@ -442,8 +445,7 @@ const capeMessages = defineMessages({
 	added: { id: 'app.skins.capes.added', defaultMessage: 'Cape added to your closet' },
 	addedResized: {
 		id: 'app.skins.capes.added-resized',
-		defaultMessage:
-			'Scaled from {width}×{height} to {maxWidth}×{maxHeight} to match the skin site API limit.',
+		defaultMessage: 'Resized from {width}×{height} to {maxWidth}×{maxHeight} and uploaded.',
 	},
 	deleteButton: { id: 'app.skins.capes.delete-button', defaultMessage: 'Delete cape' },
 	deleteTitle: {
@@ -459,12 +461,13 @@ const capeMessages = defineMessages({
 	invalidSizeText: {
 		id: 'app.skins.capes.error.invalid-size',
 		defaultMessage:
-			'Texture dimensions were rejected by the skin site launcher API (capes must be 2:1 multiples of 64×32 up to 1024×512). Enable auto-resize or upload the original on the web skin site.',
+			'Texture size exceeds the API limit (2:1 up to {maxWidth}×{maxHeight}). Enable auto-resize or upload the original on the web site.',
 	},
 })
 
 async function focusSavedCapes() {
 	showCapeSide.value = true
+	skinPreviewRenderer.value?.setRotation(SKIN_BACK_ROTATION)
 	savedCapesOpen.value = true
 	await nextTick()
 	savedCapesSection.value?.scrollIntoView({ block: 'nearest' })
@@ -474,6 +477,7 @@ async function focusSavedCapes() {
 function previewCape(capeId: string | null) {
 	if (!isSocietySkinSite.value || isApplyingSkin.value) return
 	showCapeSide.value = true
+	skinPreviewRenderer.value?.setRotation(SKIN_BACK_ROTATION)
 	capePreview.value = capeId === equippedCapeId.value ? undefined : capeId
 }
 
@@ -522,6 +526,7 @@ async function applyPendingAppearance() {
 				}
 			originalSelectedSkin.value = updatedEquippedSkin
 			selectedSkin.value = updatedEquippedSkin
+			void generateSkinPreviews(skins.value, capes.value)
 			void accountsCard.value?.setEquippedSkin(updatedEquippedSkin)
 		}
 
@@ -640,6 +645,7 @@ function onCapeSaved(payload: {
 		)
 	}
 	showCapeSide.value = true
+	skinPreviewRenderer.value?.setRotation(SKIN_BACK_ROTATION)
 	savedCapesOpen.value = true
 	capePreview.value = uploadedCape.id === equippedCapeId.value ? undefined : uploadedCape.id
 	notifications.addNotification({
@@ -753,7 +759,16 @@ async function deleteSkin() {
 		await remove_custom_skin(deletedSkin)
 		removeLocalSkin(deletedSkin)
 	} catch (error) {
-		handleError(error as Error)
+		if (isSocietySkinSite.value) {
+			const described = describeSiteError(error)
+			notifications.addNotification({
+				type: 'error',
+				title: described.title,
+				text: described.text,
+			})
+		} else {
+			handleError(error as Error)
+		}
 	} finally {
 		skinToDelete.value = null
 	}
@@ -946,7 +961,10 @@ function describeSiteError(error: unknown): SiteErrorMessage {
 	if (/invalid_size|cannot be \d+x\d+|multiple of 64x32|needs a [12]:1 texture/i.test(raw)) {
 		return {
 			title: formatMessage(messages.siteRejectedTitle),
-			text: formatMessage(capeMessages.invalidSizeText),
+			text: formatMessage(capeMessages.invalidSizeText, {
+				maxWidth: maxSocietyCapeWidth.value,
+				maxHeight: Math.floor(maxSocietyCapeWidth.value / 2),
+			}),
 		}
 	}
 	if (
@@ -992,6 +1010,7 @@ function changeSkin(newSkin: Skin) {
 	if (isSkinManagementReadOnly.value) return
 
 	showCapeSide.value = false
+	skinPreviewRenderer.value?.setRotation(SKIN_FRONT_ROTATION)
 	selectedSkin.value = newSkin
 }
 
@@ -1398,7 +1417,11 @@ async function onAddSkinDrop(event: DragEvent) {
 		return
 	}
 
-	await processSkinFileBuffer(await file.arrayBuffer())
+	try {
+		await processSkinFileBuffer(await file.arrayBuffer())
+	} catch (error) {
+		handleError(error as Error)
+	}
 }
 
 async function processSkinFileBuffer(buffer: Uint8Array | ArrayBuffer) {
@@ -1503,11 +1526,6 @@ async function readDroppedCapeFile(path: string) {
 		handleError(error as Error)
 	}
 }
-
-watch(
-	() => selectedSkin.value?.cape_id,
-	() => {},
-)
 
 watch(isSkinManagementReadOnly, (readOnly) => {
 	if (readOnly) {
@@ -1663,12 +1681,13 @@ await refreshSelectedAccount()
 				class="ml-5 mt-4 flex h-[calc(80vh-1rem)] items-center justify-center max-[700px]:h-[calc(50vh-1rem)]"
 			>
 				<SkinPreviewRenderer
-					:key="showCapeSide ? 'cape' : 'skin'"
+					ref="skinPreviewRenderer"
 					:cape-src="capeTexture"
 					:texture-src="skinTexture || ''"
 					:variant="skinVariant"
 					:nametag="skinNametag"
-					:initial-rotation="showCapeSide ? Math.PI + Math.PI / 8 : Math.PI / 8"
+					:fit-padding="SKIN_PREVIEW_FIT_PADDING"
+					:initial-rotation="showCapeSide ? SKIN_BACK_ROTATION : SKIN_FRONT_ROTATION"
 				>
 					<template v-if="hasPendingSkinChange || hasPendingCapeChange" #nametag-badge>
 						<div

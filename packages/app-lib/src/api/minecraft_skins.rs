@@ -962,25 +962,7 @@ pub async fn equip_skin(skin: Skin) -> crate::Result<()> {
 }
 
 pub async fn equip_society_cape(cape_id: Option<Uuid>) -> crate::Result<()> {
-    let state = State::get().await?;
-    let credentials = Credentials::get_default_credential(&state.pool)
-        .await?
-        .ok_or(ErrorKind::NoCredentialsError)?;
-    ensure_skin_management_supported(&credentials)?;
-    if !credentials.is_supported_provider() {
-        return Err(ErrorKind::InputError(
-            "This cape requires a society account".to_string(),
-        )
-        .into());
-    }
-    let cape_tid = cape_id
-        .map(|id| {
-            sitmc_site::cape_tid_from_uuid(id).ok_or(ErrorKind::InputError(
-                "Invalid society cape".to_string(),
-            ))
-        })
-        .transpose()?;
-    sitmc_site::equip_texture(&credentials, None, Some(cape_tid)).await
+    equip_society_appearance(None, true, cape_id).await
 }
 
 /// Equips a society skin, cape, or both in a single skin-site request.

@@ -12,6 +12,8 @@ export interface WebNotification {
 	timer?: NodeJS.Timeout
 	/** Hidden from the toast stack but retained in notification history. */
 	collapsed?: boolean
+	/** Ephemeral status toast: auto-removes on timeout and is never permanently suppressed. */
+	transient?: boolean
 	supportData?: Record<string, unknown>
 }
 
@@ -107,7 +109,11 @@ export abstract class AbstractWebNotificationManager {
 		const delay = notification.autoCloseMs ?? this.DEFAULT_AUTO_DISMISS_DELAY_MS
 
 		notification.timer = setTimeout(() => {
-			this.collapseNotification(notification.id)
+			if (notification.transient) {
+				this.removeNotification(notification.id)
+			} else {
+				this.collapseNotification(notification.id)
+			}
 		}, delay)
 	}
 

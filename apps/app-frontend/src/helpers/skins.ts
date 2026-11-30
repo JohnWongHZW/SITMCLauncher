@@ -274,12 +274,6 @@ export async function remove_society_cape(capeId: string): Promise<void> {
 	await invoke('plugin:minecraft-skins|remove_society_cape', { capeId })
 }
 
-export async function validate_cape_texture(dataUrl: string): Promise<void> {
-	await invoke<ArrayBuffer>('plugin:minecraft-skins|load_cape_preview_texture', {
-		texture: dataUrl,
-	})
-}
-
 export async function get_available_skins(): Promise<Skin[]> {
 	return invoke('plugin:minecraft-skins|get_available_skins', {})
 }

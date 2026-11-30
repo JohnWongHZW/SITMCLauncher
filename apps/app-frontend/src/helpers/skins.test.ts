@@ -35,9 +35,13 @@ test('readPngDimensions parses IHDR dimensions and rejects non-PNG or out-of-ran
 		width: 2048,
 		height: 1024,
 	})
+	assert.deepEqual(readPngDimensions(makeMinimalPngHeader(8192, 4096)), {
+		width: 8192,
+		height: 4096,
+	})
 	assert.throws(() => readPngDimensions(new Uint8Array([1, 2, 3, 4])))
 	assert.throws(() => readPngDimensions(makeMinimalPngHeader(0, 512)))
-	assert.throws(() => readPngDimensions(makeMinimalPngHeader(8192, 4096)))
+	assert.throws(() => readPngDimensions(makeMinimalPngHeader(16384, 8192)))
 })
 
 test('canDownscaleCapeForSociety respects default 1024px and server-advertised limits', () => {

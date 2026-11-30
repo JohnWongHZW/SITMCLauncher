@@ -215,6 +215,9 @@
   "app.action-bar.no-instances-running": {
     "message": "没有运行中的实例"
   },
+  "app.action-bar.instance-running": {
+    "message": "{name} 已在运行"
+  },
   "app.action-bar.offline": {
     "message": "离线"
   },
@@ -6756,64 +6759,64 @@
     "message": "在下面添加一张 PNG，它就会上传到皮肤站并归属当前角色。"
   },
   "app.skins.site-error.unreachable.title": {
-    "message": "无法连接到皮肤站"
+    "message": "无法连接皮肤站"
   },
   "app.skins.site-error.unreachable.text": {
-    "message": "皮肤站没有响应。请检查网络后重试，你的皮肤没有被改动。"
+    "message": "皮肤站无响应，请检查网络后重试。"
   },
   "app.skins.site-error.timeout.title": {
-    "message": "皮肤站响应太慢"
+    "message": "请求超时"
   },
   "app.skins.site-error.timeout.text": {
-    "message": "请求超时了。稍等片刻再试，你的皮肤没有被改动。"
+    "message": "皮肤站响应超时，请稍后重试。"
   },
   "app.skins.site-error.too-many-changes.title": {
-    "message": "操作太频繁了"
+    "message": "操作过于频繁"
   },
   "app.skins.site-error.too-many-changes.text": {
-    "message": "你更换皮肤的次数太多了，请稍等一会儿再试。"
+    "message": "短时间内修改次数过多，请稍后再试。"
   },
   "app.skins.site-error.auth.title": {
-    "message": "请重新登录后再管理皮肤"
+    "message": "登录状态已失效"
   },
   "app.skins.site-error.auth.text": {
-    "message": "皮肤站已不再接受当前登录状态，请在顶栏账户菜单里重新登录。"
+    "message": "请在右上角账户菜单重新登录后再试。"
   },
   "app.skins.site-error.rejected.title": {
-    "message": "皮肤站拒绝了这张贴图"
+    "message": "贴图不符合要求"
   },
   "app.skins.site-error.rejected.text": {
-    "message": "站点不接受这张贴图。请使用符合站点上传页尺寸规则的 PNG。"
+    "message": "请确认文件为有效的 PNG，且符合皮肤站尺寸规范。"
   },
   "app.skins.site-error.missing.title": {
-    "message": "这张皮肤已经不在皮肤站上了"
+    "message": "贴图不存在"
   },
   "app.skins.site-error.missing.text": {
-    "message": "站点已经没有这张贴图了，请刷新页面后重新选择。"
+    "message": "该贴图已从皮肤站移除，请刷新后重试。"
   },
   "app.skins.site-error.server.title": {
-    "message": "皮肤站处理失败"
+    "message": "皮肤站服务异常"
   },
   "app.skins.site-error.server.text": {
-    "message": "站点返回了错误，请稍后再试。"
+    "message": "皮肤站返回了错误，请稍后重试。"
   },
   "app.skins.site-error.generic.title": {
-    "message": "皮肤站拒绝了这次操作"
+    "message": "操作失败"
   },
   "app.skins.site-error.generic.text": {
     "message": "皮肤站返回：{detail}"
   },
   "app.skins.site-error.classic-square.title": {
-    "message": "皮肤站启动器接口暂不支持上传 64×64 粗手臂皮肤"
+    "message": "暂不支持在此上传 64×64 粗手臂皮肤"
   },
   "app.skins.site-error.classic-square.text": {
-    "message": "这是标准的 64×64 Steve（粗手臂）皮肤，但当前皮肤站启动器插件误将粗手臂限制为了旧版 64×32（2:1）比例。请先前往网页皮肤站上传，或等待服务端插件更新。"
+    "message": "当前皮肤站接口仅接受 64×32 的粗手臂皮肤，请先到网页端上传。"
   },
   "app.skins.appearance-applied.title": {
     "message": "皮肤和披风已更新"
   },
   "app.skins.appearance-applied.text": {
-    "message": "已一次性应用你选择的皮肤和披风改动。"
+    "message": "已同步应用所选的皮肤与披风。"
   },
   "app.skins.applied.title": {
     "message": "皮肤已应用"
@@ -6828,7 +6831,7 @@
     "message": "披风已添加到衣柜"
   },
   "app.skins.capes.added-resized": {
-    "message": "已从 {width}×{height} 自动缩放为 {maxWidth}×{maxHeight} 以符合当前皮肤站接口上限。"
+    "message": "已由 {width}×{height} 缩放至 {maxWidth}×{maxHeight} 并上传。"
   },
   "app.skins.capes.applied": {
     "message": "披风已更新"
@@ -6852,19 +6855,19 @@
     "message": "你还没有已保存的披风。"
   },
   "app.skins.capes.error.invalid-size": {
-    "message": "贴图尺寸被皮肤站启动器接口拒绝（当前接口仅允许 64×32 整数倍、2:1 比例且不超过 1024×512）。你可以勾选自动缩放上传，或前往网页皮肤站上传原图。"
+    "message": "贴图尺寸超出当前接口限制（仅支持 2:1、最高 {maxWidth}×{maxHeight}）。可勾选自动缩放后重试，或到网页端上传原图。"
   },
   "app.skins.capes.modal.add-title": {
     "message": "添加披风"
   },
   "app.skins.capes.modal.auto-resize-option": {
-    "message": "若接口拒绝大图，自动缩放为 {maxWidth}×{maxHeight} 后上传"
+    "message": "原图被拒时自动缩放至 {maxWidth}×{maxHeight}"
   },
   "app.skins.capes.modal.detected-dimensions": {
     "message": "当前尺寸：{width}×{height}"
   },
   "app.skins.capes.modal.format-hint": {
-    "message": "支持 64×32 整数倍、2:1 比例的 PNG 披风贴图（当前站点接口上限 {maxWidth}×{maxHeight}）。"
+    "message": "支持 2:1 比例的 PNG 贴图（64×32 整数倍，上限 {maxWidth}×{maxHeight}）。"
   },
   "app.skins.capes.modal.name-placeholder": {
     "message": "留空则自动生成名称"
@@ -6873,10 +6876,10 @@
     "message": "披风名称"
   },
   "app.skins.capes.modal.open-web-upload": {
-    "message": "前往网页皮肤站上传原图"
+    "message": "在网页端上传原图"
   },
   "app.skins.capes.modal.oversized-notice": {
-    "message": "检测到该披风尺寸为 {width}×{height}，超出当前皮肤站启动器接口的 {maxWidth}×{maxHeight} 上限。点击添加会先尝试原图；若接口拒绝，可自动等比缩放为 {maxWidth}×{maxHeight} 上传，也可以前往网页皮肤站上传无损原图。"
+    "message": "当前贴图为 {width}×{height}，超出接口上限（{maxWidth}×{maxHeight}）。将优先尝试上传原图，若被拒绝可自动缩放或改用网页端上传。"
   },
   "app.skins.capes.modal.upload-first-tooltip": {
     "message": "请先选择披风 PNG 文件！"
