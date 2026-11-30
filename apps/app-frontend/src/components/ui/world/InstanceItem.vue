@@ -6,6 +6,7 @@ import {
 	PlayIcon,
 	SpinnerIcon,
 	StopCircleIcon,
+	TrashIcon,
 } from '@modrinth/assets'
 import {
 	Avatar,
@@ -25,10 +26,13 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import InstanceIcon from '@/components/ui/InstanceIcon.vue'
+import ConfirmDeleteInstanceModal from '@/components/ui/modal/ConfirmDeleteInstanceModal.vue'
 import { useMinecraftLaunchError } from '@/composables/useMinecraftLaunchError'
 import { get_project } from '@/helpers/cache'
 import { process_listener } from '@/helpers/events'
-import { kill, run } from '@/helpers/instance'
+import { kill, remove, run } from '@/helpers/instance'
+import { useInstanceLaunchState } from '@/helpers/instance-launch-state'
+import { isRequiredManagedInstance } from '@/helpers/managed'
 import { get_by_instance_id } from '@/helpers/process'
 import type { GameInstance } from '@/helpers/types'
 import { showInstanceInFolder } from '@/helpers/utils'
@@ -46,6 +50,10 @@ const messages = defineMessages({
 		defaultMessage: 'Loading modpack...',
 	},
 	viewInstance: { id: 'app.instance-item.view-instance', defaultMessage: 'View instance' },
+	deleteInstance: {
+		id: 'app.instance.confirm-delete.delete-button',
+		defaultMessage: 'Delete instance',
+	},
 	alreadyOpen: {
 		id: 'app.instance-item.already-open',
 		defaultMessage: 'Instance is already open',
@@ -95,7 +103,12 @@ const loader = computed(() => {
 
 const loading = ref(false)
 const internalPlaying = ref(false)
-const isPlaying = computed(() => props.playing ?? internalPlaying.value)
+const launchState = useInstanceLaunchState()
+const isPlaying = computed(
+	() => (props.playing ?? internalPlaying.value) || launchState.isRunning(props.instance.id),
+)
+const isPreparing = computed(() => loading.value || launchState.isStarting(props.instance.id))
+const deleteModal = ref<InstanceType<typeof ConfirmDeleteInstanceModal>>()
 
 const play = async (event: MouseEvent) => {
 	event?.stopPropagation()
@@ -132,7 +145,7 @@ const checkProcess = async () => {
 	if (props.playing !== undefined) return
 	const runningProcesses = await get_by_instance_id(props.instance.id).catch(handleError)
 
-	internalPlaying.value = runningProcesses.length > 0
+	internalPlaying.value = (runningProcesses?.length ?? 0) > 0
 }
 
 onMounted(() => {
@@ -144,6 +157,11 @@ onUnmounted(() => {
 })
 </script>
 <template>
+	<ConfirmDeleteInstanceModal
+		ref="deleteModal"
+		:symlink-target="instance.symlink_target"
+		@delete="remove(instance.id).catch(handleError)"
+	/>
 	<SmartClickable>
 		<template #clickable>
 			<router-link
@@ -212,7 +230,7 @@ onUnmounted(() => {
 			</div>
 			<div class="flex gap-1 justify-end smart-clickable:allow-pointer-events">
 				<ButtonStyled
-					v-if="isPlaying && !loading"
+					v-if="isPlaying && !isPreparing"
 					color="red"
 					:circular="dashboardDensity === 'compact'"
 				>
@@ -226,10 +244,10 @@ onUnmounted(() => {
 				<ButtonStyled v-else :circular="dashboardDensity === 'compact'">
 					<button
 						v-tooltip="isPlaying ? formatMessage(messages.alreadyOpen) : null"
-						:disabled="isPlaying || loading"
+						:disabled="isPlaying || isPreparing"
 						@click="play"
 					>
-						<SpinnerIcon v-if="loading" class="animate-spin" />
+						<SpinnerIcon v-if="isPreparing" class="animate-spin" />
 						<PlayIcon v-else aria-hidden="true" />
 						<span v-if="dashboardDensity !== 'compact'">
 							{{ formatMessage(commonMessages.playButton) }}
@@ -248,6 +266,12 @@ onUnmounted(() => {
 								id: 'open-folder',
 								action: () => showInstanceInFolder(instance.id),
 							},
+							{
+								id: 'delete-instance',
+								color: 'danger',
+								shown: !isPreparing && !isPlaying && !isRequiredManagedInstance(instance.id),
+								action: () => deleteModal?.show(),
+							},
 						]"
 					>
 						<MoreVerticalIcon aria-hidden="true" />
@@ -258,6 +282,10 @@ onUnmounted(() => {
 						<template #open-folder>
 							<FolderOpenIcon aria-hidden="true" />
 							{{ formatMessage(commonMessages.openFolderButton) }}
+						</template>
+						<template #delete-instance>
+							<TrashIcon aria-hidden="true" />
+							{{ formatMessage(messages.deleteInstance) }}
 						</template>
 					</OverflowMenu>
 				</ButtonStyled>

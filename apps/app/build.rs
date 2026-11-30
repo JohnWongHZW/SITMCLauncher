@@ -218,6 +218,9 @@ fn main() {
                         "get_available_skins",
                         "add_and_equip_custom_skin",
                         "equip_skin",
+                        "equip_society_cape",
+                        "upload_society_cape",
+                        "remove_society_cape",
                         "remove_custom_skin",
                         "save_custom_skin",
                         "set_custom_skin_order",
@@ -225,6 +228,7 @@ fn main() {
                         "flush_pending_skin_change",
                         "flush_pending_skin_change_for_profile",
                         "normalize_skin_texture",
+                        "load_cape_preview_texture",
                         "get_dragged_skin_data",
                     ])
                     .default_permission(

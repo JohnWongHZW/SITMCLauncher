@@ -27,6 +27,7 @@ import { process_listener } from '@/helpers/events'
 import { install_existing_instance, install_pack_to_existing_instance } from '@/helpers/install'
 import { kill, run } from '@/helpers/instance'
 import { getDisplayInstanceIcon } from '@/helpers/instance-icons'
+import { useInstanceLaunchState } from '@/helpers/instance-launch-state'
 import { get_by_instance_id } from '@/helpers/process'
 import { showInstanceInFolder } from '@/helpers/utils.js'
 import { handleSevereError } from '@/store/error.js'
@@ -81,7 +82,10 @@ const props = defineProps({
 })
 
 const internalPlaying = ref(false)
-const isPlaying = computed(() => props.playing ?? internalPlaying.value)
+const launchState = useInstanceLaunchState()
+const isPlaying = computed(
+	() => (props.playing ?? internalPlaying.value) || launchState.isRunning(props.instance.id),
+)
 const displayIcon = computed(() =>
 	getDisplayInstanceIcon(props.instance.icon_path, props.instance.loader),
 )
@@ -89,6 +93,7 @@ const loading = ref(false)
 const modLoading = computed(
 	() =>
 		loading.value ||
+		launchState.isStarting(props.instance.id) ||
 		currentEvent.value === 'installing' ||
 		(currentEvent.value === 'launched' && !isPlaying.value),
 )
@@ -105,7 +110,7 @@ const checkProcess = async () => {
 	if (props.playing !== undefined) return
 	const runningProcesses = await get_by_instance_id(props.instance.id).catch(handleError)
 
-	internalPlaying.value = runningProcesses.length > 0
+	internalPlaying.value = (runningProcesses?.length ?? 0) > 0
 }
 
 const play = async (e) => {

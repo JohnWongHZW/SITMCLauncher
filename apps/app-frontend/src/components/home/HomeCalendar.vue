@@ -26,6 +26,7 @@ import {
 	kill,
 	run,
 } from '@/helpers/instance'
+import { useInstanceLaunchState } from '@/helpers/instance-launch-state'
 import type { GameInstance } from '@/helpers/types'
 import { handleSevereError } from '@/store/error'
 
@@ -49,6 +50,7 @@ const { handleError } = injectNotificationManager()
 const { formatMessage } = useVIntl()
 const handleMinecraftLaunchError = useMinecraftLaunchError()
 const { instanceRevision, runningInstanceIds } = useHomeDashboardRuntime()
+const launchState = useInstanceLaunchState()
 const formatPeriod = useFormatDateTime({ month: 'long', year: 'numeric' })
 const formatWeekday = useFormatDateTime({ weekday: 'narrow' })
 const formatDetailDate = useFormatDateTime({ month: 'long', day: 'numeric' })
@@ -346,6 +348,9 @@ watch(instanceRevision, async () => {
 						<ButtonStyled v-else circular size="small" type="transparent">
 							<button
 								v-tooltip="formatMessage(messages.playInstance)"
+								:disabled="
+									launchState.isStarting(row.instance.id) || launchState.isRunning(row.instance.id)
+								"
 								class="!text-brand opacity-60 transition-opacity group-hover:opacity-100"
 								@click="playInstance(row.instance)"
 							>

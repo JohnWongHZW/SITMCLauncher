@@ -28,6 +28,7 @@ import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import { process_listener } from '@/helpers/events'
 import { install_existing_instance, install_pack_to_existing_instance } from '@/helpers/install'
 import { kill, run } from '@/helpers/instance'
+import { useInstanceLaunchState } from '@/helpers/instance-launch-state'
 import { get_by_instance_id } from '@/helpers/process'
 import type { GameInstance } from '@/helpers/types'
 import { handleSevereError } from '@/store/error'
@@ -86,6 +87,10 @@ const selectedInstance = computed(() =>
 	props.instances.find((instance) => instance.id === props.selectedInstanceId),
 )
 const running = ref(false)
+const launchState = useInstanceLaunchState()
+const isRunning = computed(
+	() => running.value || (!!selectedInstance.value && launchState.isRunning(selectedInstance.value.id)),
+)
 const loading = ref(false)
 const currentEvent = ref<string | null>(null)
 let processRequest = 0
@@ -94,7 +99,11 @@ const installing = computed(
 	() => selectedInstance.value?.install_stage.includes('installing') ?? false,
 )
 const busy = computed(
-	() => loading.value || installing.value || (currentEvent.value === 'launched' && !running.value),
+	() =>
+		loading.value ||
+		installing.value ||
+		(currentEvent.value === 'launched' && !isRunning.value) ||
+		(!!selectedInstance.value && launchState.isStarting(selectedInstance.value.id)),
 )
 
 const lastPlayed = computed(() => {
@@ -247,7 +256,7 @@ onUnmounted(() => {
 						</router-link>
 
 						<div class="flex min-h-11 shrink-0 items-center justify-end gap-2">
-							<ButtonStyled v-if="running" color="red" size="large">
+							<ButtonStyled v-if="isRunning" color="red" size="large">
 								<button class="w-36 justify-center" @click="stopInstance">
 									<StopCircleIcon aria-hidden="true" />
 									<span class="truncate">{{ formatMessage(commonMessages.stopButton) }}</span>

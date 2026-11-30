@@ -2,6 +2,7 @@ import { getVersion } from '@tauri-apps/api/app'
 import { computed, ref } from 'vue'
 
 import { SitmcConfig } from '@/config'
+import { instance_listener } from '@/helpers/events'
 import type {
 	ManagedInstanceAction,
 	ManagedInstanceRecord,
@@ -31,6 +32,8 @@ const records = ref<ManagedInstanceRecord[]>([])
 const totalUpdates = ref(0)
 const completedUpdates = ref(0)
 const updatingName = ref<string | null>(null)
+const installingServerIds = ref(new Set<string>())
+const optionalInstalls = new Map<string, Promise<string | null>>()
 /** Minimum launcher version the server demands, while this build is below it. */
 const launcherUpdateRequired = ref<string | null>(null)
 
@@ -62,6 +65,7 @@ let inFlight: Promise<void | string | null> | null = null
 let inFlightForced = false
 let syncedThisSession = false
 let lastSyncedAt = 0
+let recordsRequest = 0
 
 const isBusy = computed(() => state.value === 'syncing' || state.value === 'updating')
 
@@ -89,7 +93,18 @@ const retiredRecords = computed(() => records.value.filter((record) => record.re
  * until the player asks for them. They are keyed by the server's instance id so
  * the panel can look one up while rendering a record.
  */
-const optionalActions = computed(() => (report.value ? managedOptionalActions(report.value) : []))
+const optionalActions = computed(() => {
+	if (!report.value) return []
+	const listed = new Map(records.value.map((record) => [record.server_instance_id, record]))
+	return managedOptionalActions({
+		...report.value,
+		instances: report.value.instances.map((entry) => {
+			const record = listed.get(entry.spec.id)
+			if (record?.instance_id !== '') return entry
+			return { ...entry, action: 'create', instance_id: null, applied_revision: null }
+		}),
+	})
+})
 
 const optionalActionsByServerId = computed(
 	() => new Map(optionalActions.value.map((action) => [action.spec.id, action])),
@@ -105,7 +120,10 @@ const specsById = computed(() => {
 })
 
 async function refreshRecords(): Promise<void> {
-	records.value = await managed_list()
+	const request = ++recordsRequest
+	const updated = await managed_list()
+	if (request !== recordsRequest) return
+	records.value = updated
 	updateRequiredManagedInstanceIds(records.value)
 }
 
@@ -165,6 +183,16 @@ function attachFocusSync() {
 	document.addEventListener('visibilitychange', () => {
 		if (document.visibilityState === 'visible') syncOnForeground()
 	})
+	void instance_listener(({ event, instance_id }) => {
+		if (event !== 'removed') return
+		if (!records.value.some((record) => record.instance_id === instance_id)) return
+		++recordsRequest
+		records.value = records.value.map((record) =>
+			record.instance_id === instance_id ? { ...record, instance_id: '', revision: 0 } : record,
+		)
+		updateRequiredManagedInstanceIds(records.value)
+		void refresh()
+	}).catch(console.warn)
 }
 
 function startPeriodicSync() {
@@ -326,10 +354,19 @@ async function refresh(): Promise<void> {
  * a new local instance to the society instance.
  */
 async function installOptional(serverInstanceId: string): Promise<string | null> {
-	while (inFlight) {
-		await inFlight
-	}
+	const existing = optionalInstalls.get(serverInstanceId)
+	if (existing) return existing
+	installingServerIds.value.add(serverInstanceId)
+	const install = installOptionalAfterSync(serverInstanceId).finally(() => {
+		installingServerIds.value.delete(serverInstanceId)
+		optionalInstalls.delete(serverInstanceId)
+	})
+	optionalInstalls.set(serverInstanceId, install)
+	return install
+}
 
+async function installOptionalAfterSync(serverInstanceId: string): Promise<string | null> {
+	while (inFlight) await inFlight
 	const action = optionalActionsByServerId.value.get(serverInstanceId)
 	if (!action) {
 		const record = activeRecords.value.find(
@@ -338,17 +375,10 @@ async function installOptional(serverInstanceId: string): Promise<string | null>
 		return record?.instance_id || null
 	}
 
-	const install = runOptionalInstall(action).finally(() => {
-		updatingName.value = null
-		inFlight = null
-	})
-	inFlight = install
-	return await install
+	return runOptionalInstall(action)
 }
 
 async function runOptionalInstall(action: ManagedInstanceAction): Promise<string | null> {
-	state.value = 'updating'
-	updatingName.value = action.spec.name
 	error.value = null
 
 	try {
@@ -369,11 +399,9 @@ async function runOptionalInstall(action: ManagedInstanceAction): Promise<string
 			}
 		}
 		await refreshRecords()
-		state.value = 'ready'
 		return instanceId
 	} catch (installError) {
 		error.value = describeFailure(installError)
-		state.value = 'error'
 		await refreshRecords().catch(() => {})
 		return null
 	}
@@ -403,6 +431,7 @@ export function useManagedInstances() {
 		ensureSynced,
 		refresh,
 		installOptional,
+		installingServerIds,
 		stopPeriodicSync,
 	}
 }

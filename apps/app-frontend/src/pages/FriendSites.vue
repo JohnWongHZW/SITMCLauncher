@@ -8,10 +8,13 @@ import {
 	TrashIcon,
 } from '@modrinth/assets'
 import { ButtonStyled, defineMessages, injectNotificationManager, useVIntl } from '@modrinth/ui'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 
+import ConfirmDeleteInstanceModal from '@/components/ui/modal/ConfirmDeleteInstanceModal.vue'
+import { useMinecraftLaunchError } from '@/composables/useMinecraftLaunchError'
 import { useServerStatuses } from '@/composables/useServerStatuses'
 import { SitmcConfig } from '@/config'
+import { instance_listener } from '@/helpers/events'
 import type { FriendInstance, FriendsDocument, FriendSite } from '@/helpers/friend-sites'
 import {
 	friends_fetch,
@@ -24,10 +27,13 @@ import {
 } from '@/helpers/friend-sites'
 import { run } from '@/helpers/instance'
 import { defaultInstanceIconUrl } from '@/helpers/instance-icons'
+import { useInstanceLaunchState } from '@/helpers/instance-launch-state'
 import type { SitmcServerStatus } from '@/helpers/server-query'
 
 const { formatMessage } = useVIntl()
 const { handleError } = injectNotificationManager()
+const handleMinecraftLaunchError = useMinecraftLaunchError()
+const launchState = useInstanceLaunchState()
 
 const messages = defineMessages({
 	title: { id: 'friend-sites.title', defaultMessage: 'Instances from friend sites' },
@@ -94,6 +100,8 @@ const installed = ref<Map<string, string>>(new Map())
 const installingKey = ref<string | null>(null)
 const launchingId = ref<string | null>(null)
 const removingId = ref<string | null>(null)
+const removalTarget = ref<FriendInstance>()
+const deleteModal = ref<InstanceType<typeof ConfirmDeleteInstanceModal>>()
 
 const sites = computed<FriendSite[]>(() => friendSitesWithInstances(catalog.value))
 
@@ -124,6 +132,11 @@ function instanceKey(site: FriendSite, instance: FriendInstance): string {
 /** The local copy of this entry, when it is installed. */
 function installedId(instance: FriendInstance): string | null {
 	return installed.value.get(instance.name.trim()) ?? null
+}
+
+function isLaunchBusy(instance: FriendInstance): boolean {
+	const id = installedId(instance)
+	return !!id && (launchState.isStarting(id) || launchState.isRunning(id))
 }
 
 function loaderLabel(instance: FriendInstance): string {
@@ -178,13 +191,19 @@ async function install(site: FriendSite, instance: FriendInstance): Promise<void
 /** Starts an installed entry straight from this page. */
 async function launch(instance: FriendInstance): Promise<void> {
 	const id = installedId(instance)
-	if (!id || launchingId.value) return
+	if (!id || launchingId.value || isLaunchBusy(instance)) return
 
 	launchingId.value = id
 	try {
 		await run(id, quickPlayAddress(instance))
 	} catch (launchError) {
-		handleError(launchError)
+		const handled = await handleMinecraftLaunchError(launchError, {
+			instance_id: id,
+			instance_name: instance.name,
+		})
+		if (!handled) {
+			handleError(launchError)
+		}
 	} finally {
 		launchingId.value = null
 	}
@@ -206,12 +225,27 @@ async function removeInstalled(instance: FriendInstance): Promise<void> {
 	}
 }
 
+function confirmRemove(instance: FriendInstance) {
+	removalTarget.value = instance
+	deleteModal.value?.show()
+}
+
+const unlistenInstances = await instance_listener(({ event, instance_id }) => {
+	if (event !== 'removed') return
+	installed.value = new Map([...installed.value].filter(([, id]) => id !== instance_id))
+})
+onUnmounted(unlistenInstances)
+
 onMounted(() => {
 	void load()
 })
 </script>
 
 <template>
+	<ConfirmDeleteInstanceModal
+		ref="deleteModal"
+		@delete="removalTarget && removeInstalled(removalTarget)"
+	/>
 	<div class="flex h-full min-h-0 flex-col gap-4 overflow-y-auto p-6">
 		<header class="flex flex-wrap items-center justify-between gap-3">
 			<h1 class="m-0 text-lg font-semibold text-contrast">
@@ -339,8 +373,10 @@ onMounted(() => {
 								<ButtonStyled type="transparent" circular>
 									<button
 										v-tooltip="formatMessage(messages.removeHint)"
-										:disabled="launchingId !== null || removingId !== null"
-										@click="removeInstalled(instance)"
+										:disabled="
+											isLaunchBusy(instance) || launchingId !== null || removingId !== null
+										"
+										@click="confirmRemove(instance)"
 									>
 										<TrashIcon />
 									</button>
@@ -348,7 +384,9 @@ onMounted(() => {
 								<ButtonStyled color="brand" circular>
 									<button
 										v-tooltip="formatMessage(messages.play)"
-										:disabled="launchingId !== null || removingId !== null"
+										:disabled="
+											isLaunchBusy(instance) || launchingId !== null || removingId !== null
+										"
 										@click="launch(instance)"
 									>
 										<PlayIcon class="translate-x-[1px]" />

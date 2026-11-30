@@ -150,6 +150,27 @@ export async function get_available_capes(): Promise<Cape[]> {
 	return invoke('plugin:minecraft-skins|get_available_capes', {})
 }
 
+export async function equip_society_cape(capeId: string | null): Promise<void> {
+	await invoke('plugin:minecraft-skins|equip_society_cape', { capeId })
+}
+
+export async function upload_society_cape(textureBlob: Uint8Array, name?: string): Promise<Cape> {
+	return invoke('plugin:minecraft-skins|upload_society_cape', {
+		textureBlob,
+		name: name?.trim() ? name.trim() : null,
+	})
+}
+
+export async function remove_society_cape(capeId: string): Promise<void> {
+	await invoke('plugin:minecraft-skins|remove_society_cape', { capeId })
+}
+
+export async function validate_cape_texture(dataUrl: string): Promise<void> {
+	await invoke<ArrayBuffer>('plugin:minecraft-skins|load_cape_preview_texture', {
+		texture: dataUrl,
+	})
+}
+
 export async function get_available_skins(): Promise<Skin[]> {
 	return invoke('plugin:minecraft-skins|get_available_skins', {})
 }
@@ -204,6 +225,31 @@ export async function get_normalized_skin_texture(skin: Skin): Promise<string> {
 	const data = await normalize_skin_texture(skin.texture, true)
 	const base64 = arrayBufferToBase64(data)
 	return `data:image/png;base64,${base64}`
+}
+
+const capePreviewTextures = new Map<string, Promise<string>>()
+
+export function get_cape_preview_texture(texture: string): Promise<string> {
+	const cached = capePreviewTextures.get(texture)
+	if (cached) return cached
+	const request = invoke<ArrayBuffer>('plugin:minecraft-skins|load_cape_preview_texture', {
+		texture,
+	})
+		.then(
+			(png) =>
+				new Promise<string>((resolve, reject) => {
+					const reader = new FileReader()
+					reader.onload = () => resolve(String(reader.result))
+					reader.onerror = () => reject(reader.error)
+					reader.readAsDataURL(new Blob([png], { type: 'image/png' }))
+				}),
+		)
+		.catch((error) => {
+			capePreviewTextures.delete(texture)
+			throw error
+		})
+	capePreviewTextures.set(texture, request)
+	return request
 }
 
 export async function normalize_skin_texture(

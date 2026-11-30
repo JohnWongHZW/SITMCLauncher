@@ -9,7 +9,7 @@
 //!
 //! Endpoints (see `docs/launcher-protocol.md` §7):
 //! - `GET  {site}/api/launcher/skins?player=<name>`
-//! - `POST {site}/api/launcher/skins?player=<name>&type=<steve|alex>&name=<label>`
+//! - `POST {site}/api/launcher/skins?player=<name>&type=<steve|alex|cape>&name=<label>`
 //!   with the PNG as the request body
 //! - `PUT  {site}/api/launcher/skins/equip` with `{player, skin?, cape?}`
 //! - `DELETE {site}/api/launcher/skins` with `{player, tid}`
@@ -471,6 +471,48 @@ pub async fn upload_skin(
     })
 }
 
+/// Uploads a cape PNG to the character's closet on the skin site (or reuses an
+/// identical texture the site already stores).
+pub async fn upload_cape(
+    credentials: &Credentials,
+    texture_blob: &Bytes,
+    name: &str,
+) -> crate::Result<Cape> {
+    let token = access_token(credentials)?.to_string();
+    let response = bounded(
+        INSECURE_REQWEST_CLIENT
+            .post(endpoint("/api/launcher/skins"))
+            .query(&[
+                ("player", credentials.offline_profile.name.as_str()),
+                ("type", "cape"),
+                ("name", name),
+            ])
+            .bearer_auth(token)
+            .header("Content-Type", "image/png")
+            .body(texture_blob.to_vec())
+            .send(),
+    )
+    .await?;
+    if !response.status().is_success() {
+        return Err(site_error(response).await);
+    }
+    let body: SiteUploadResponse = response.json().await.map_err(|error| {
+        ErrorKind::OtherError(format!(
+            "Skin site returned invalid JSON: {error}"
+        ))
+        .as_error()
+    })?;
+    invalidate_skins();
+
+    body.texture.into_cape(false).ok_or_else(|| {
+        ErrorKind::OtherError(
+            "The skin site did not return a usable cape texture URL"
+                .to_string(),
+        )
+        .as_error()
+    })
+}
+
 /// Takes a texture out of the character's closet on the site, unequipping it there
 /// first when the character is wearing it.
 pub async fn delete_texture(
@@ -617,5 +659,21 @@ mod tests {
         assert_eq!(tid_of("12"), Some(12));
         assert_eq!(tid_of("local-abc"), None);
         assert_eq!(tid_of("0"), None);
+    }
+
+    #[test]
+    fn uploaded_cape_view_converts_with_round_trippable_id() {
+        let view = SiteTextureView {
+            tid: 545,
+            name: "Club Cape".to_string(),
+            type_: "cape".to_string(),
+            model: None,
+            url: Some("https://skin.sitmc.club/textures/abc123".to_string()),
+        };
+        assert!(view.is_cape());
+        let cape = view.into_cape(false).expect("cape should convert");
+        assert_eq!(cape_texture_id(&cape), Some(545));
+        assert_eq!(cape.name.as_ref(), "Club Cape");
+        assert!(!cape.is_equipped);
     }
 }

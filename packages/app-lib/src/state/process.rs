@@ -724,6 +724,8 @@ impl Process {
         if xml_logging {
             let mut reader = Reader::from_reader(buf_reader);
             reader.config_mut().enable_all_checks(false);
+            // Mods may print plain text with ampersands between Log4j events.
+            reader.config_mut().allow_dangling_amp = true;
 
             let mut buf = Vec::new();
             let mut current_event = Log4jEvent::default();

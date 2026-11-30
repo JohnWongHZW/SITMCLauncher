@@ -205,10 +205,13 @@ function toggleSortDirection() {
 
 async function deleteInstance() {
 	if (currentDeleteInstance.value) {
-		instanceComponents.value = instanceComponents.value.filter(
-			(x) => x.instance.id !== currentDeleteInstance.value.id,
-		)
-		await remove(currentDeleteInstance.value.id).catch(handleError)
+		const id = currentDeleteInstance.value.id
+		try {
+			await remove(id)
+			instanceComponents.value = instanceComponents.value.filter((item) => item.instance.id !== id)
+		} catch (error) {
+			handleError(error)
+		}
 	}
 	batchDeleteCount.value = 0
 }

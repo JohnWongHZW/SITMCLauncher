@@ -737,6 +737,8 @@ export async function useInstallJobNotifications(opts: {
 		return buttons
 	}
 
+	let notificationsInitialized = false
+
 	function setJobs(nextJobs: InstallJobSnapshot[]) {
 		for (const job of nextJobs) {
 			if (!jobOrder.has(job.job_id)) {
@@ -744,17 +746,31 @@ export async function useInstallJobNotifications(opts: {
 			}
 		}
 
-		const currentJobIds = new Set(jobs.value.map((job) => job.job_id))
+		const currentStatuses = new Map(jobs.value.map((job) => [job.job_id, job.status]))
+		const newActivity = nextJobs.some(
+			(job) =>
+				activeJobStatuses.has(job.status) &&
+				!activeJobStatuses.has(currentStatuses.get(job.job_id) ?? 'canceled'),
+		)
 		const visibleJobs = nextJobs.filter((job) => {
+			if (job.instance_deleted) return false
+			if (activeJobStatuses.has(job.status)) return true
+			if (newActivity && !activeJobStatuses.has(currentStatuses.get(job.job_id) ?? 'canceled')) {
+				return false
+			}
 			if (visibleJobStatuses.has(job.status)) {
 				// A job this session already showed keeps showing; a failure
 				// restored from an earlier session only while it is still recent.
-				if (isFailedJob(job) && !currentJobIds.has(job.job_id) && !isReplayableFailure(job)) {
+				if (
+					isFailedJob(job) &&
+					!currentStatuses.has(job.job_id) &&
+					(notificationsInitialized || !isReplayableFailure(job))
+				) {
 					return false
 				}
 				return true
 			}
-			return retainedJobStatuses.has(job.status) && currentJobIds.has(job.job_id)
+			return retainedJobStatuses.has(job.status) && currentStatuses.has(job.job_id)
 		})
 		syncProgressSnapshots(visibleJobs)
 
@@ -764,6 +780,7 @@ export async function useInstallJobNotifications(opts: {
 				a.created.localeCompare(b.created) ||
 				(jobOrder.get(a.job_id) ?? 0) - (jobOrder.get(b.job_id) ?? 0),
 		)
+		notificationsInitialized = true
 	}
 
 	const progressItems = computed<PopupNotificationProgressItem[]>(() =>

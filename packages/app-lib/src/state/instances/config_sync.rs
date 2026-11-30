@@ -95,6 +95,7 @@ pub(crate) async fn sync_instance(
     state: &State,
     instance_id: &str,
 ) -> crate::Result<()> {
+    let _instance_lock = state.lock_instance_content(instance_id).await;
     sync_instance_with_dirs(&state.directories, &state.pool, instance_id).await
 }
 
@@ -131,6 +132,11 @@ async fn sync_instance_with_dirs(
         Err(error) => return Err(error.into()),
     }
 
+    if let Some(profile_dir) = config_path.parent()
+        && !tokio::fs::try_exists(profile_dir).await?
+    {
+        return Ok(());
+    }
     let bytes = serde_json::to_vec_pretty(&config_file(&metadata, Utc::now()))?;
     write_config_file(&config_path, &temp_path, &bytes).await?;
     config_sync_rows::update_config_sync_generated_at(
@@ -144,19 +150,14 @@ async fn sync_instance_with_dirs(
 }
 
 pub(crate) async fn reconcile_all(state: &State) -> crate::Result<()> {
-    reconcile_all_with_dirs(&state.directories, &state.pool).await
-}
-
-async fn reconcile_all_with_dirs(
-    dirs: &DirectoryInfo,
-    pool: &SqlitePool,
-) -> crate::Result<()> {
-    let rows = config_sync_rows::list_instance_config_sync_rows(pool).await?;
+    let rows =
+        config_sync_rows::list_instance_config_sync_rows(&state.pool).await?;
 
     for row in rows {
-        let file_exists = tokio::fs::try_exists(config_path(dirs, &row.path))
-            .await
-            .unwrap_or(false);
+        let file_exists =
+            tokio::fs::try_exists(config_path(&state.directories, &row.path))
+                .await
+                .unwrap_or(false);
         let needs_sync = !file_exists
             || row.generated_at.is_none()
             || row.config_updated_at.is_none()
@@ -166,9 +167,7 @@ async fn reconcile_all_with_dirs(
             continue;
         }
 
-        if let Err(error) =
-            sync_instance_with_dirs(dirs, pool, &row.instance_id).await
-        {
+        if let Err(error) = sync_instance(state, &row.instance_id).await {
             tracing::warn!(
                 "Failed to sync instance config for {}: {error}",
                 row.instance_id
@@ -688,9 +687,10 @@ mod tests {
             .await
             .unwrap();
 
-        reconcile_all_with_dirs(&dirs, &pool).await.unwrap();
+        let state = crate::state::test_state(dirs, pool.clone()).await.unwrap();
+        reconcile_all(&state).await.unwrap();
 
-        assert!(config_path(&dirs, "Rebuild Instance").is_file());
+        assert!(config_path(&state.directories, "Rebuild Instance").is_file());
         let generated_at = config_sync_rows::get_config_sync_generated_at(
             "local:rebuild",
             &pool,
@@ -725,7 +725,8 @@ mod tests {
             std::fs::metadata(&path).unwrap().modified().unwrap();
         tokio::time::sleep(Duration::from_millis(50)).await;
 
-        reconcile_all_with_dirs(&dirs, &pool).await.unwrap();
+        let state = crate::state::test_state(dirs, pool.clone()).await.unwrap();
+        reconcile_all(&state).await.unwrap();
 
         let after_modified =
             std::fs::metadata(&path).unwrap().modified().unwrap();

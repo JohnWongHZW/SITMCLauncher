@@ -6614,8 +6614,8 @@
   "sitmc-account.add": {
     "message": "添加 SIT-Minecraft 账户"
   },
-  "managed-instances.play-downloads": {
-    "message": "开始游戏（需先下载）"
+  "managed-instances.download": {
+    "message": "下载"
   },
   "managed-instances.not-downloaded": {
     "message": "尚未下载"
@@ -6808,6 +6808,57 @@
   },
   "app.skins.applied.text": {
     "message": "你的角色现在穿着 {name}。"
+  },
+  "app.skins.capes.add-button": {
+    "message": "添加披风"
+  },
+  "app.skins.capes.added": {
+    "message": "披风已添加到衣柜"
+  },
+  "app.skins.capes.applied": {
+    "message": "披风已更新"
+  },
+  "app.skins.capes.delete-button": {
+    "message": "删除披风"
+  },
+  "app.skins.capes.delete-modal.description": {
+    "message": "这会从皮肤站衣柜中移除所选披风，之后仍可重新上传。"
+  },
+  "app.skins.capes.delete-modal.title": {
+    "message": "确定要删除这个披风吗？"
+  },
+  "app.skins.capes.deleted": {
+    "message": "披风已移除"
+  },
+  "app.skins.capes.edit": {
+    "message": "编辑披风"
+  },
+  "app.skins.capes.empty": {
+    "message": "你还没有已保存的披风。"
+  },
+  "app.skins.capes.error.invalid-size": {
+    "message": "贴图尺寸未通过皮肤站校验。披风需为 64×32 整数倍、2:1 比例的 PNG 图片（最高 1024×512）。"
+  },
+  "app.skins.capes.modal.add-title": {
+    "message": "添加披风"
+  },
+  "app.skins.capes.modal.format-hint": {
+    "message": "支持 64×32 整数倍、2:1 比例的 PNG 披风贴图（最高 1024×512）。"
+  },
+  "app.skins.capes.modal.name-placeholder": {
+    "message": "留空则自动生成名称"
+  },
+  "app.skins.capes.modal.name-section": {
+    "message": "披风名称"
+  },
+  "app.skins.capes.modal.upload-first-tooltip": {
+    "message": "请先选择披风 PNG 文件！"
+  },
+  "app.skins.capes.none": {
+    "message": "不使用披风"
+  },
+  "app.skins.capes.saved": {
+    "message": "已保存披风"
   },
   "app.skins.classic-sign-in.description": {
     "message": "你当前使用账号密码登录。可以前往 SIT-Minecraft 皮肤站管理皮肤和披风，也可以通过浏览器授权重新登录，在启动器里直接管理。"

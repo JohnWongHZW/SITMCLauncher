@@ -65,7 +65,17 @@ const router = useRouter()
 const { addNotification, handleError } = injectNotificationManager()
 
 const emit = defineEmits<{
-	(e: 'play' | 'play-instance' | 'update' | 'stop' | 'refresh' | 'edit' | 'delete'): void
+	(
+		e:
+			| 'play'
+			| 'play-instance'
+			| 'update'
+			| 'stop'
+			| 'refresh'
+			| 'edit'
+			| 'delete'
+			| 'delete-instance',
+	): void
 	(e: 'open-folder', world: SingleplayerWorld): void
 }>()
 
@@ -75,6 +85,7 @@ const props = withDefaults(
 		playingInstance?: boolean
 		playingWorld?: boolean
 		startingInstance?: boolean
+		canDeleteInstance?: boolean
 		supportsServerQuickPlay?: boolean
 		supportsWorldQuickPlay?: boolean
 		currentProtocol?: ProtocolVersion | null
@@ -189,6 +200,10 @@ async function createShortcut() {
 }
 
 const messages = defineMessages({
+	deleteInstance: {
+		id: 'app.instance.confirm-delete.delete-button',
+		defaultMessage: 'Delete instance',
+	},
 	hardcore: {
 		id: 'instance.worlds.hardcore',
 		defaultMessage: 'Hardcore mode',
@@ -491,7 +506,7 @@ const messages = defineMessages({
 							{
 								id: 'play-instance',
 								shown: !!instanceId,
-								disabled: playingInstance,
+								disabled: playingInstance || startingInstance,
 								action: () => emit('play-instance'),
 							},
 							{
@@ -544,6 +559,13 @@ const messages = defineMessages({
 								shown: !instanceId,
 							},
 							{
+								id: 'delete-instance',
+								color: 'danger',
+								shown: canDeleteInstance,
+								disabled: playingInstance || startingInstance,
+								action: () => emit('delete-instance'),
+							},
+							{
 								id: 'delete',
 								color: 'red',
 								hoverFilled: true,
@@ -594,6 +616,10 @@ const messages = defineMessages({
 						<template #unpin-home>
 							<PinIcon class="rotate-45" aria-hidden="true" />
 							{{ formatMessage(messages.unpinFromHome) }}
+						</template>
+						<template #delete-instance>
+							<TrashIcon aria-hidden="true" />
+							{{ formatMessage(messages.deleteInstance) }}
 						</template>
 						<template #delete>
 							<TrashIcon aria-hidden="true" />

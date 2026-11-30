@@ -934,6 +934,75 @@ pub async fn equip_skin(skin: Skin) -> crate::Result<()> {
     Ok(())
 }
 
+pub async fn equip_society_cape(cape_id: Option<Uuid>) -> crate::Result<()> {
+    let state = State::get().await?;
+    let credentials = Credentials::get_default_credential(&state.pool)
+        .await?
+        .ok_or(ErrorKind::NoCredentialsError)?;
+    ensure_skin_management_supported(&credentials)?;
+    if !credentials.is_supported_provider() {
+        return Err(ErrorKind::InputError(
+            "This cape requires a society account".to_string(),
+        )
+        .into());
+    }
+    let cape_tid = cape_id
+        .map(|id| {
+            sitmc_site::cape_tid_from_uuid(id).ok_or(ErrorKind::InputError(
+                "Invalid society cape".to_string(),
+            ))
+        })
+        .transpose()?;
+    sitmc_site::equip_texture(&credentials, None, Some(cape_tid)).await
+}
+
+/// Uploads a local cape PNG to the society skin site closet without changing
+/// the currently equipped skin or cape.
+#[tracing::instrument(skip(texture_blob))]
+pub async fn upload_society_cape(
+    texture_blob: Bytes,
+    name: Option<String>,
+) -> crate::Result<Cape> {
+    png_util::validate_cape_preview(&texture_blob)?;
+
+    let state = State::get().await?;
+    let credentials = Credentials::get_default_credential(&state.pool)
+        .await?
+        .ok_or(ErrorKind::NoCredentialsError)?;
+    ensure_skin_management_supported(&credentials)?;
+    if !credentials.is_supported_provider() {
+        return Err(ErrorKind::InputError(
+            "This cape requires a society account".to_string(),
+        )
+        .into());
+    }
+
+    let label = sanitize_cape_name(name.as_deref(), &texture_blob);
+    sitmc_site::upload_cape(&credentials, &texture_blob, &label).await
+}
+
+/// Removes a cape from the society skin site closet.
+#[tracing::instrument]
+pub async fn remove_society_cape(cape_id: Uuid) -> crate::Result<()> {
+    let state = State::get().await?;
+    let credentials = Credentials::get_default_credential(&state.pool)
+        .await?
+        .ok_or(ErrorKind::NoCredentialsError)?;
+    ensure_skin_management_supported(&credentials)?;
+    if !credentials.is_supported_provider() {
+        return Err(ErrorKind::InputError(
+            "This cape requires a society account".to_string(),
+        )
+        .into());
+    }
+
+    let cape_tid =
+        sitmc_site::cape_tid_from_uuid(cape_id).ok_or_else(|| {
+            ErrorKind::InputError("Invalid society cape".to_string())
+        })?;
+    sitmc_site::delete_texture(&credentials, cape_tid).await
+}
+
 /// Equips a texture the society's skin site already knows about.
 ///
 /// The cape slot is left exactly as the player has it. Changing a skin is not a
@@ -1395,6 +1464,10 @@ pub async fn normalize_skin_texture_for_preview(
     png_util::normalize_skin_texture_for_preview(texture).await
 }
 
+pub async fn load_cape_preview_texture(texture: &Url) -> crate::Result<Bytes> {
+    png_util::load_cape_preview_texture(texture).await
+}
+
 /// Sends any pending skin change immediately.
 ///
 /// This is used before launching Minecraft and before closing the app so the debounced
@@ -1741,6 +1814,44 @@ fn local_skin_texture_key(texture_blob: &[u8]) -> Arc<str> {
 fn local_skin_name(texture_blob: &[u8]) -> String {
     let digest = format!("{:x}", sha2::Sha256::digest(texture_blob));
     format!("skin-{}", &digest[..8])
+}
+
+fn sanitize_cape_name(name: Option<&str>, texture_blob: &[u8]) -> String {
+    let cleaned = name
+        .map(|raw| {
+            raw.chars()
+                .filter(|ch| !ch.is_control())
+                .collect::<String>()
+        })
+        .map(|s| s.trim().chars().take(64).collect::<String>())
+        .unwrap_or_default();
+
+    if !cleaned.is_empty() {
+        cleaned
+    } else {
+        let digest = format!("{:x}", sha2::Sha256::digest(texture_blob));
+        format!("cape-{}", &digest[..8])
+    }
+}
+
+#[cfg(test)]
+mod society_cape_tests {
+    use super::sanitize_cape_name;
+
+    #[test]
+    fn sanitize_cape_name_uses_trimmed_label_or_digest_fallback() {
+        let bytes = b"sample-cape-bytes";
+        assert_eq!(
+            sanitize_cape_name(Some("  Axolotl\nCape  "), bytes),
+            "AxolotlCape"
+        );
+        let fallback = sanitize_cape_name(Some("   \t\r\n "), bytes);
+        assert!(fallback.starts_with("cape-"));
+        assert_eq!(fallback.len(), "cape-".len() + 8);
+        assert_eq!(sanitize_cape_name(None, bytes), fallback);
+        let long = "a".repeat(100);
+        assert_eq!(sanitize_cape_name(Some(&long), bytes).chars().count(), 64);
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]

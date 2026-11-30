@@ -141,6 +141,63 @@ pub async fn normalize_skin_texture_for_preview(
     normalize_skin_texture_with_options(texture, true).await
 }
 
+const MAX_CAPE_PNG_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_CAPE_TEXTURE_DIMENSION: u32 = 4096;
+
+/// Loads the cape atlas intact so high-resolution capes keep their UV layout.
+pub async fn load_cape_preview_texture(texture: &Url) -> crate::Result<Bytes> {
+    let mut bytes = Vec::new();
+    Box::pin(
+        url_to_data_stream(texture)
+            .await?
+            .map_err(std::io::Error::other)
+            .into_async_read()
+            .compat()
+            .take(MAX_CAPE_PNG_BYTES + 1),
+    )
+    .read_to_end(&mut bytes)
+    .await?;
+    validate_cape_preview(&bytes)?;
+    Ok(bytes.into())
+}
+
+pub(super) fn validate_cape_preview(data: &[u8]) -> crate::Result<()> {
+    if data.len() as u64 > MAX_CAPE_PNG_BYTES {
+        return Err(ErrorKind::InvalidPng.into());
+    }
+    let (width, height) = dimensions(data)?;
+    if !(1..=MAX_CAPE_TEXTURE_DIMENSION).contains(&width)
+        || !(1..=MAX_CAPE_TEXTURE_DIMENSION).contains(&height)
+    {
+        return Err(ErrorKind::InvalidPng.into());
+    }
+    png::Decoder::new(Cursor::new(data)).read_info()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod cape_preview_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn hd_cape_preview_preserves_the_original_atlas() {
+        let mut png = Vec::new();
+        let mut encoder = png::Encoder::new(&mut png, 1280, 640);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
+        let mut pixels = vec![0; 1280 * 640 * 4];
+        pixels[4..8].copy_from_slice(&[210, 105, 20, 190]);
+        writer.write_image_data(&pixels).unwrap();
+        writer.finish().unwrap();
+
+        let url = blob_to_data_url(&png).unwrap();
+        let preview = load_cape_preview_texture(&url).await.unwrap();
+        assert_eq!(dimensions(&preview).unwrap(), (1280, 640));
+        assert_eq!(preview.as_ref(), png.as_slice());
+    }
+}
+
 async fn normalize_skin_texture_with_options(
     texture: &UrlOrBlob,
     preserve_inner_alpha: bool,

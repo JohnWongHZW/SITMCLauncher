@@ -5747,6 +5747,57 @@
   "app.skins.apply-button": {
     "message": "Apply"
   },
+  "app.skins.capes.add-button": {
+    "message": "Add cape"
+  },
+  "app.skins.capes.added": {
+    "message": "Cape added to your closet"
+  },
+  "app.skins.capes.applied": {
+    "message": "Cape updated"
+  },
+  "app.skins.capes.delete-button": {
+    "message": "Delete cape"
+  },
+  "app.skins.capes.delete-modal.description": {
+    "message": "This will remove the selected cape from your closet on the skin site. You can re-upload it later."
+  },
+  "app.skins.capes.delete-modal.title": {
+    "message": "Are you sure you want to delete this cape?"
+  },
+  "app.skins.capes.deleted": {
+    "message": "Cape removed"
+  },
+  "app.skins.capes.edit": {
+    "message": "Edit cape"
+  },
+  "app.skins.capes.empty": {
+    "message": "You have no saved capes."
+  },
+  "app.skins.capes.error.invalid-size": {
+    "message": "Texture dimensions were rejected by the skin site. Capes must be PNG images in 2:1 multiples of 64x32 (up to 1024x512)."
+  },
+  "app.skins.capes.modal.add-title": {
+    "message": "Adding a cape"
+  },
+  "app.skins.capes.modal.format-hint": {
+    "message": "PNG cape texture in 2:1 multiples of 64x32 (up to 1024x512)."
+  },
+  "app.skins.capes.modal.name-placeholder": {
+    "message": "Leave blank to generate automatically"
+  },
+  "app.skins.capes.modal.name-section": {
+    "message": "Cape name"
+  },
+  "app.skins.capes.modal.upload-first-tooltip": {
+    "message": "Select a cape PNG first!"
+  },
+  "app.skins.capes.none": {
+    "message": "No cape"
+  },
+  "app.skins.capes.saved": {
+    "message": "Saved capes"
+  },
   "app.skins.classic-sign-in.description": {
     "message": "You signed in with your account password. Manage your skins and capes on the SIT-Minecraft skin site, or sign in through your browser to manage them in the launcher."
   },
@@ -6623,8 +6674,8 @@
   "managed-instances.play": {
     "message": "Play"
   },
-  "managed-instances.play-downloads": {
-    "message": "Play (downloads first)"
+  "managed-instances.download": {
+    "message": "Download"
   },
   "managed-instances.players-online": {
     "message": "{online}/{max} online"

@@ -1,19 +1,25 @@
 <script setup lang="ts">
 import {
 	CheckIcon,
+	DropdownIcon,
 	EditIcon,
 	ExternalIcon,
 	EyeIcon,
 	LogInIcon,
+	PlusIcon,
 	RotateCounterClockwiseIcon,
 	SpinnerIcon,
+	TrashIcon,
+	XIcon,
 } from '@modrinth/assets'
 import {
+	Accordion,
 	ButtonStyled,
 	commonMessages,
 	ConfirmModal,
 	defineMessages,
 	injectNotificationManager,
+	SkinLikeTextButton,
 	useVIntl,
 } from '@modrinth/ui'
 import SkinPreviewRenderer from '@modrinth/ui/src/components/skin/SkinPreviewRenderer.vue'
@@ -25,10 +31,11 @@ import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { computedAsync } from '@vueuse/core'
 import type { Ref } from 'vue'
-import { computed, inject, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, inject, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 
 import type AccountsCard from '@/components/ui/AccountsCard.vue'
+import AddCapeModal from '@/components/ui/skin/AddCapeModal.vue'
 import EditSkinModal from '@/components/ui/skin/EditSkinModal.vue'
 import VirtualSkinSectionList from '@/components/ui/skin/VirtualSkinSectionList.vue'
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
@@ -40,16 +47,20 @@ import { skinBlobUrlMap } from '@/helpers/rendering/batch-skin-renderer.ts'
 import type { Cape, Skin, SkinTextureUrl } from '@/helpers/skins.ts'
 import {
 	equip_skin,
+	equip_society_cape,
 	filterSavedSkins,
 	flush_pending_skin_change,
 	flush_pending_skin_change_for_profile,
 	get_available_capes,
 	get_available_skins,
+	get_cape_preview_texture,
 	get_normalized_skin_texture,
 	normalize_skin_texture,
 	remove_custom_skin,
+	remove_society_cape,
 	save_custom_skin,
 	set_custom_skin_order,
+	validate_cape_texture,
 } from '@/helpers/skins.ts'
 import { useTheming } from '@/store/state'
 
@@ -257,7 +268,13 @@ const messages = defineMessages({
 })
 
 const editSkinModal = useTemplateRef('editSkinModal')
+const addCapeModal = useTemplateRef('addCapeModal')
 const addSkinFileInput = useTemplateRef<HTMLInputElement>('addSkinFileInput')
+const addCapeFileInput = useTemplateRef<HTMLInputElement>('addCapeFileInput')
+const addCapeButton = useTemplateRef<{ getRootElement: () => HTMLElement | null | undefined }>(
+	'addCapeButton',
+)
+const deleteCapeModal = useTemplateRef('deleteCapeModal')
 const skinSectionList = useTemplateRef<VirtualSkinSectionListExpose>('skinSectionList')
 const skinPreviewArea = useTemplateRef<HTMLElement>('skinPreviewArea')
 
@@ -286,6 +303,12 @@ const isClassicSocietySession = computed(() => societySignInMethod.value === 'pa
 const username = computed(() => currentUser.value?.profile?.name ?? undefined)
 const selectedSkin = ref<Skin | null>(null)
 const isApplyingSkin = ref(false)
+const capePreview = ref<string | null | undefined>(undefined)
+const savedCapesSection = ref<HTMLElement>()
+const savedCapesOpen = ref(true)
+const showCapeSide = ref(false)
+const isAddCapeButtonDragActive = ref(false)
+const capeToDelete = ref<Cape | null>(null)
 
 const originalSelectedSkin = ref<Skin | null>(null)
 
@@ -315,8 +338,9 @@ const authServerQuery = useQuery({
 	refetchOnWindowFocus: false,
 })
 const currentCape = computed(() => {
-	if (selectedSkin.value?.cape_id) {
-		const overrideCape = capes.value.find((c) => c.id === selectedSkin.value?.cape_id)
+	const id = capePreview.value === undefined ? selectedSkin.value?.cape_id : capePreview.value
+	if (id) {
+		const overrideCape = capes.value.find((c) => c.id === id)
 		if (overrideCape) {
 			return overrideCape
 		}
@@ -336,9 +360,7 @@ const capeTexture = computedAsync(async () => {
 	}
 
 	try {
-		const normalized = await normalize_skin_texture(cape.texture, true)
-		const base64 = arrayBufferToBase64(normalized)
-		return `data:image/png;base64,${base64}`
+		return await get_cape_preview_texture(cape.texture)
 	} catch (error) {
 		console.warn('Failed to prepare the cape texture for the preview:', error)
 		return undefined
@@ -374,6 +396,193 @@ const isSkinManagementReadOnly = computed(
 const hasPendingSkinChange = computed(
 	() => !skinsMatch(selectedSkin.value, originalSelectedSkin.value),
 )
+const equippedCapeId = computed(() => capes.value.find((cape) => cape.is_equipped)?.id ?? null)
+const hasPendingCapeChange = computed(
+	() => capePreview.value !== undefined && capePreview.value !== equippedCapeId.value,
+)
+
+const capeMessages = defineMessages({
+	edit: { id: 'app.skins.capes.edit', defaultMessage: 'Edit cape' },
+	saved: { id: 'app.skins.capes.saved', defaultMessage: 'Saved capes' },
+	add: { id: 'app.skins.capes.add-button', defaultMessage: 'Add cape' },
+	dragAndDrop: { id: 'app.skins.add-button.drag-and-drop', defaultMessage: 'Drag and drop' },
+	none: { id: 'app.skins.capes.none', defaultMessage: 'No cape' },
+	empty: { id: 'app.skins.capes.empty', defaultMessage: 'You have no saved capes.' },
+	applied: { id: 'app.skins.capes.applied', defaultMessage: 'Cape updated' },
+	added: { id: 'app.skins.capes.added', defaultMessage: 'Cape added to your closet' },
+	deleteButton: { id: 'app.skins.capes.delete-button', defaultMessage: 'Delete cape' },
+	deleteTitle: {
+		id: 'app.skins.capes.delete-modal.title',
+		defaultMessage: 'Are you sure you want to delete this cape?',
+	},
+	deleteDescription: {
+		id: 'app.skins.capes.delete-modal.description',
+		defaultMessage:
+			'This will remove the selected cape from your closet on the skin site. You can re-upload it later.',
+	},
+	deleted: { id: 'app.skins.capes.deleted', defaultMessage: 'Cape removed' },
+	invalidSizeText: {
+		id: 'app.skins.capes.error.invalid-size',
+		defaultMessage:
+			'Texture dimensions were rejected by the skin site. Capes must be PNG images in 2:1 multiples of 64x32 (up to 1024x512).',
+	},
+})
+
+async function focusSavedCapes() {
+	showCapeSide.value = true
+	savedCapesOpen.value = true
+	await nextTick()
+	savedCapesSection.value?.scrollIntoView({ block: 'nearest' })
+	savedCapesSection.value?.focus({ preventScroll: true })
+}
+
+function previewCape(capeId: string | null) {
+	if (!isSocietySkinSite.value || isApplyingSkin.value) return
+	showCapeSide.value = true
+	selectedSkin.value = originalSelectedSkin.value
+	capePreview.value = capeId === equippedCapeId.value ? undefined : capeId
+}
+
+async function applySelectedCape() {
+	const capeId = capePreview.value
+	if (
+		capeId === undefined ||
+		!hasPendingCapeChange.value ||
+		!isSocietySkinSite.value ||
+		isApplyingSkin.value ||
+		isSkinManagementCoolingDown.value
+	)
+		return
+	isApplyingSkin.value = true
+	try {
+		await equip_society_cape(capeId)
+		capes.value = capes.value.map((cape) => ({ ...cape, is_equipped: cape.id === capeId }))
+		if (originalSelectedSkin.value) {
+			skins.value = skins.value.map((skin) =>
+				skin.is_equipped ? { ...skin, cape_id: capeId ?? undefined } : skin,
+			)
+			setLocallyEquippedSkin({ ...originalSelectedSkin.value, cape_id: capeId ?? undefined })
+		}
+		capePreview.value = undefined
+		startSkinWriteCooldown()
+		notifications.addNotification({ type: 'success', title: formatMessage(capeMessages.applied) })
+		schedulePendingSkinRefresh()
+	} catch (error) {
+		const described = describeSiteError(error)
+		notifications.addNotification({ type: 'error', title: described.title, text: described.text })
+	} finally {
+		isApplyingSkin.value = false
+	}
+}
+
+function openAddCapeFileBrowser() {
+	if (!isSocietySkinSite.value || isSkinManagementReadOnly.value || isApplyingSkin.value) return
+	addCapeFileInput.value?.click()
+}
+
+async function onAddCapeFileInputChange(e: Event) {
+	if (!isSocietySkinSite.value || isSkinManagementReadOnly.value) return
+
+	const files = (e.target as HTMLInputElement).files
+	const file = files?.[0]
+	if (!file) return
+
+	await processCapeFileBuffer(await file.arrayBuffer(), file.name)
+
+	if (addCapeFileInput.value) {
+		addCapeFileInput.value.value = ''
+	}
+}
+
+function onAddCapeDragOver(event: DragEvent) {
+	if (!isSocietySkinSite.value || isSkinManagementReadOnly.value) return
+	if (!isSkinFileDrag(event)) return
+
+	event.preventDefault()
+	isAddCapeButtonDragActive.value = true
+}
+
+function onAddCapeDragLeave() {
+	if (isSkinManagementReadOnly.value) return
+	isAddCapeButtonDragActive.value = false
+}
+
+async function onAddCapeDrop(event: DragEvent) {
+	if (!isSocietySkinSite.value || isSkinManagementReadOnly.value) return
+	isAddCapeButtonDragActive.value = false
+
+	const file = Array.from(event.dataTransfer?.files ?? []).find(
+		(candidate) => candidate.type === 'image/png' || isSkinImagePath(candidate.name),
+	)
+	if (!file) return
+
+	await processCapeFileBuffer(await file.arrayBuffer(), file.name)
+}
+
+async function processCapeFileBuffer(buffer: Uint8Array | ArrayBuffer, suggestedName?: string) {
+	if (!isSocietySkinSite.value || isSkinManagementReadOnly.value) return
+
+	const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer)
+	const dataUrl = `data:image/png;base64,${arrayBufferToBase64(bytes)}`
+	try {
+		await validate_cape_texture(dataUrl)
+		const fakeEvent = new MouseEvent('click')
+		await addCapeModal.value?.showNew(fakeEvent, bytes, dataUrl, suggestedName)
+	} catch (error) {
+		handleError(error as Error)
+	}
+}
+
+function onCapeSaved(uploadedCape: Cape) {
+	const existingIndex = capes.value.findIndex((cape) => cape.id === uploadedCape.id)
+	if (existingIndex === -1) {
+		capes.value = [uploadedCape, ...capes.value]
+	} else {
+		capes.value = capes.value.map((cape, index) =>
+			index === existingIndex ? { ...uploadedCape, is_equipped: cape.is_equipped } : cape,
+		)
+	}
+	showCapeSide.value = true
+	savedCapesOpen.value = true
+	selectedSkin.value = originalSelectedSkin.value
+	capePreview.value = uploadedCape.id === equippedCapeId.value ? undefined : uploadedCape.id
+	startSkinWriteCooldown()
+	notifications.addNotification({
+		type: 'success',
+		title: formatMessage(capeMessages.added),
+	})
+	void loadCapes()
+}
+
+function confirmDeleteCape(cape: Cape) {
+	if (!isSocietySkinSite.value || isSkinManagementReadOnly.value || cape.is_equipped) return
+	capeToDelete.value = cape
+	deleteCapeModal.value?.show()
+}
+
+async function deleteCape() {
+	const target = capeToDelete.value
+	if (!target || !isSocietySkinSite.value) return
+
+	try {
+		await remove_society_cape(target.id)
+		capes.value = capes.value.filter((cape) => cape.id !== target.id)
+		if (capePreview.value === target.id) {
+			capePreview.value = undefined
+		}
+		startSkinWriteCooldown()
+		notifications.addNotification({
+			type: 'success',
+			title: formatMessage(capeMessages.deleted),
+		})
+		void loadCapes()
+	} catch (error) {
+		const described = describeSiteError(error)
+		notifications.addNotification({ type: 'error', title: described.title, text: described.text })
+	} finally {
+		capeToDelete.value = null
+	}
+}
 
 let userCheckInterval: number | null = null
 let pendingSkinRefreshTimeout: number | null = null
@@ -608,9 +817,12 @@ function describeSiteError(error: unknown): SiteErrorMessage {
 			raw,
 		)
 	) {
+		const sizeDetail = /invalid_size|cannot be \d+x\d+|multiple of 64x32/i.test(raw)
+			? formatMessage(capeMessages.invalidSizeText)
+			: formatMessage(messages.siteRejectedText)
 		return {
 			title: formatMessage(messages.siteRejectedTitle),
-			text: formatMessage(messages.siteRejectedText),
+			text: sizeDetail,
 		}
 	}
 	if (/\b5\d\d\b/.test(raw)) {
@@ -645,10 +857,13 @@ function isMinecraftSkinRateLimitError(error: unknown) {
 function changeSkin(newSkin: Skin) {
 	if (isSkinManagementReadOnly.value) return
 
+	capePreview.value = undefined
+	showCapeSide.value = false
 	selectedSkin.value = newSkin
 }
 
 function resetSelectedSkin() {
+	capePreview.value = undefined
 	selectedSkin.value =
 		skins.value.find((skin) => skinsMatch(skin, originalSelectedSkin.value)) ??
 		originalSelectedSkin.value
@@ -948,6 +1163,8 @@ async function loadCurrentUser() {
 }
 
 async function refreshSelectedAccount() {
+	capePreview.value = undefined
+	showCapeSide.value = false
 	await loadCurrentUser()
 	await loadCapes()
 	await loadSkins()
@@ -1064,6 +1281,31 @@ async function processSkinFileBuffer(buffer: Uint8Array | ArrayBuffer) {
 	}
 }
 
+function isPointInElement(
+	position: { x: number; y: number } | undefined,
+	element: HTMLElement | null | undefined,
+): boolean {
+	if (!position || !element) return false
+	const rect = element.getBoundingClientRect()
+	const scale = window.devicePixelRatio || 1
+	const candidates = [
+		{ x: position.x / scale, y: position.y / scale },
+		{ x: position.x, y: position.y },
+	]
+	return candidates.some(
+		({ x, y }) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom,
+	)
+}
+
+function isCapeDropTarget(position: { x: number; y: number } | undefined): boolean {
+	if (!isSocietySkinSite.value || !savedCapesOpen.value) return false
+	if (isAddCapeButtonDragActive.value) return true
+	return (
+		isPointInElement(position, addCapeButton.value?.getRootElement()) ||
+		isPointInElement(position, savedCapesSection.value)
+	)
+}
+
 /** Native drop handler: Tauri blocks HTML5 `drop` for OS-level file drags,
  *  so we need onDragDropEvent to receive the file. HTML5 dragenter/dragover
  *  still fire and provide visual feedback — this only handles the drop. */
@@ -1072,7 +1314,22 @@ async function setupNativeDropHandler() {
 		unlistenNativeDrop = await getCurrentWebview().onDragDropEvent(
 			(event: { payload: DragDropEvent }) => {
 				const payload = event.payload
+				if (payload.type === 'over') {
+					if (!isSkinManagementReadOnly.value && isSocietySkinSite.value) {
+						isAddCapeButtonDragActive.value = isPointInElement(
+							payload.position,
+							addCapeButton.value?.getRootElement(),
+						)
+					}
+					return
+				}
+				if (payload.type === 'leave') {
+					isAddCapeButtonDragActive.value = false
+					return
+				}
 				if (payload.type !== 'drop') return
+				const dropToCape = isCapeDropTarget(payload.position)
+				isAddCapeButtonDragActive.value = false
 				if (isSkinManagementReadOnly.value) return
 
 				const pngPath = (payload.paths as string[]).find((p: string) =>
@@ -1080,7 +1337,11 @@ async function setupNativeDropHandler() {
 				)
 				if (!pngPath) return
 
-				readDroppedSkinFile(pngPath)
+				if (dropToCape) {
+					void readDroppedCapeFile(pngPath)
+				} else {
+					void readDroppedSkinFile(pngPath)
+				}
 			},
 		)
 	} catch (error) {
@@ -1097,6 +1358,15 @@ async function readDroppedSkinFile(path: string) {
 	}
 }
 
+async function readDroppedCapeFile(path: string) {
+	try {
+		const data = await invoke<ArrayBuffer>('plugin:files|file_read_dragged_file', { path })
+		await processCapeFileBuffer(new Uint8Array(data), path)
+	} catch (error) {
+		handleError(error as Error)
+	}
+}
+
 watch(
 	() => selectedSkin.value?.cape_id,
 	() => {},
@@ -1106,6 +1376,7 @@ watch(isSkinManagementReadOnly, (readOnly) => {
 	if (readOnly) {
 		isDraggingSkinFile.value = false
 		isAddSkinButtonDragActive.value = false
+		isAddCapeButtonDragActive.value = false
 	}
 })
 
@@ -1184,6 +1455,13 @@ await refreshSelectedAccount()
 		@saved="onSkinSaved"
 		@deleted="() => loadSkins()"
 	/>
+	<AddCapeModal
+		ref="addCapeModal"
+		:skin-src="skinTexture || ''"
+		:variant="skinVariant"
+		:describe-error="describeSiteError"
+		@saved="onCapeSaved"
+	/>
 	<input
 		ref="addSkinFileInput"
 		type="file"
@@ -1191,12 +1469,26 @@ await refreshSelectedAccount()
 		class="hidden"
 		@change="onAddSkinFileInputChange"
 	/>
+	<input
+		ref="addCapeFileInput"
+		type="file"
+		accept="image/png"
+		class="hidden"
+		@change="onAddCapeFileInputChange"
+	/>
 	<ConfirmModal
 		ref="deleteSkinModal"
 		:title="formatMessage(messages.deleteSkinTitle)"
 		:description="formatMessage(messages.deleteSkinDescription)"
 		:proceed-label="formatMessage(commonMessages.deleteLabel)"
 		@proceed="deleteSkin"
+	/>
+	<ConfirmModal
+		ref="deleteCapeModal"
+		:title="formatMessage(capeMessages.deleteTitle)"
+		:description="formatMessage(capeMessages.deleteDescription)"
+		:proceed-label="formatMessage(commonMessages.deleteLabel)"
+		@proceed="deleteCape"
 	/>
 
 	<div
@@ -1233,13 +1525,14 @@ await refreshSelectedAccount()
 				class="ml-5 mt-4 flex h-[calc(80vh-1rem)] items-center justify-center max-[700px]:h-[calc(50vh-1rem)]"
 			>
 				<SkinPreviewRenderer
+					:key="showCapeSide ? 'cape' : 'skin'"
 					:cape-src="capeTexture"
 					:texture-src="skinTexture || ''"
 					:variant="skinVariant"
 					:nametag="skinNametag"
-					:initial-rotation="Math.PI / 8"
+					:initial-rotation="showCapeSide ? Math.PI + Math.PI / 8 : Math.PI / 8"
 				>
-					<template v-if="hasPendingSkinChange" #nametag-badge>
+					<template v-if="hasPendingSkinChange || hasPendingCapeChange" #nametag-badge>
 						<div
 							class="flex w-max shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-bg-blue px-3 py-1 text-sm font-semibold leading-5 text-brand-blue"
 						>
@@ -1249,7 +1542,7 @@ await refreshSelectedAccount()
 					</template>
 					<template #subtitle>
 						<div
-							v-if="hasPendingSkinChange"
+							v-if="hasPendingSkinChange || hasPendingCapeChange"
 							class="flex max-w-[calc(100vw-2rem)] flex-wrap items-center justify-center gap-2 px-2"
 						>
 							<button
@@ -1266,22 +1559,33 @@ await refreshSelectedAccount()
 									isApplyingSkin || isSkinManagementReadOnly || isSkinManagementCoolingDown
 								"
 								:title="isSkinManagementCoolingDown ? cooldownHint : undefined"
-								@click="applySelectedSkin"
+								@click="hasPendingCapeChange ? applySelectedCape() : applySelectedSkin()"
 							>
 								<SpinnerIcon v-if="isApplyingSkin" class="animate-spin" />
 								<CheckIcon v-else />
 								{{ formatMessage(messages.applyButton) }}
 							</button>
 						</div>
-						<button
-							v-else
-							class="flex h-10 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-[14px] border-0 bg-surface-4 px-4 py-2.5 text-base font-semibold leading-5 shadow-md transition-[filter,transform] duration-200 enabled:hover:brightness-[--hover-brightness] enabled:focus-visible:brightness-[--hover-brightness] enabled:active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 [&>svg]:size-5 [&>svg]:shrink-0"
-							:disabled="!selectedSkin || isSkinManagementReadOnly"
-							@click="(e: MouseEvent) => selectedSkin && editSkinModal?.show(e, selectedSkin)"
-						>
-							<EditIcon />
-							{{ formatMessage(messages.editSkinButton) }}
-						</button>
+						<div v-else class="flex flex-col items-stretch gap-2">
+							<button
+								class="flex h-10 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-[14px] border-0 bg-surface-4 px-4 py-2.5 text-base font-semibold leading-5 shadow-md transition-[filter,transform] duration-200 enabled:hover:brightness-[--hover-brightness] enabled:focus-visible:brightness-[--hover-brightness] enabled:active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 [&>svg]:size-5 [&>svg]:shrink-0"
+								:disabled="!selectedSkin || isSkinManagementReadOnly"
+								@click="(e: MouseEvent) => selectedSkin && editSkinModal?.show(e, selectedSkin)"
+							>
+								<EditIcon />
+								{{ formatMessage(messages.editSkinButton) }}
+							</button>
+							<button
+								v-if="isSocietySkinSite"
+								type="button"
+								class="flex h-10 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-[14px] border-0 bg-surface-4 px-4 py-2.5 text-base font-semibold leading-5 shadow-md transition-[filter,transform] duration-200 enabled:hover:brightness-[--hover-brightness] enabled:focus-visible:brightness-[--hover-brightness] enabled:active:scale-95 disabled:cursor-not-allowed disabled:opacity-50 [&>svg]:size-5 [&>svg]:shrink-0"
+								:disabled="isSkinManagementReadOnly"
+								@click="focusSavedCapes"
+							>
+								<EditIcon />
+								{{ formatMessage(capeMessages.edit) }}
+							</button>
+						</div>
 					</template>
 				</SkinPreviewRenderer>
 			</div>
@@ -1329,6 +1633,100 @@ await refreshSelectedAccount()
 					@add-skin-dragleave="onAddSkinDragLeave"
 					@add-skin-drop="onAddSkinDrop"
 				/>
+				<section
+					v-if="isSocietySkinSite"
+					ref="savedCapesSection"
+					tabindex="-1"
+					class="w-full outline-none"
+				>
+					<Accordion
+						:open-by-default="savedCapesOpen"
+						button-class="group m-0 flex w-full cursor-pointer items-center gap-[6px] border-none bg-transparent p-0 text-left"
+						content-class="pt-2"
+						@on-open="savedCapesOpen = true"
+						@on-close="savedCapesOpen = false"
+					>
+						<template #button="{ open }">
+							<DropdownIcon
+								class="size-6 shrink-0 text-primary transition-transform duration-300"
+								:class="{ 'rotate-180': open }"
+							/>
+							<span class="min-w-0 text-xl font-semibold leading-7 text-primary">{{
+								formatMessage(capeMessages.saved)
+							}}</span>
+						</template>
+						<div
+							class="grid w-full grid-cols-3 gap-3 min-[1300px]:grid-cols-4 min-[1750px]:grid-cols-5 min-[2050px]:grid-cols-6"
+						>
+							<SkinLikeTextButton
+								ref="addCapeButton"
+								class="aspect-[31/40] w-full min-w-0 box-border rounded-[20px]"
+								dropzone
+								:disabled="isApplyingSkin || isSkinManagementReadOnly"
+								:drag-active="!isSkinManagementReadOnly && isAddCapeButtonDragActive"
+								@click="openAddCapeFileBrowser"
+								@dragenter="onAddCapeDragOver"
+								@dragover="onAddCapeDragOver"
+								@dragleave="onAddCapeDragLeave"
+								@drop="onAddCapeDrop"
+							>
+								<template #icon>
+									<PlusIcon class="size-8" />
+								</template>
+								{{ formatMessage(capeMessages.add) }}
+								<template #subtitle>{{ formatMessage(capeMessages.dragAndDrop) }}</template>
+							</SkinLikeTextButton>
+							<button
+								type="button"
+								class="cape-card"
+								:aria-pressed="!currentCape"
+								:disabled="isApplyingSkin"
+								@click="previewCape(null)"
+							>
+								<XIcon class="size-8" aria-hidden="true" />
+								<span>{{ formatMessage(capeMessages.none) }}</span>
+							</button>
+							<div
+								v-for="cape in capes"
+								:key="cape.id"
+								class="group relative aspect-[31/40] w-full min-w-0 box-border rounded-[20px]"
+							>
+								<button
+									type="button"
+									class="cape-card h-full"
+									:aria-pressed="currentCape?.id === cape.id"
+									:disabled="isApplyingSkin"
+									@click="previewCape(cape.id)"
+								>
+									<span
+										class="relative aspect-[10/16] h-3/5 max-w-[70%] overflow-hidden"
+										aria-hidden="true"
+									>
+										<img :src="cape.texture" alt="" loading="lazy" class="cape-atlas" />
+									</span>
+									<span class="w-full truncate" :title="cape.name">{{ cape.name }}</span>
+								</button>
+								<div
+									v-if="!isSkinManagementReadOnly && !cape.is_equipped"
+									class="pointer-events-none absolute right-2 top-2 z-10 opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+								>
+									<ButtonStyled circular color="red" size="small">
+										<button
+											v-tooltip="formatMessage(capeMessages.deleteButton)"
+											type="button"
+											:aria-label="formatMessage(capeMessages.deleteButton)"
+											class="pointer-events-auto !rounded-[100%]"
+											:disabled="isApplyingSkin"
+											@click.stop="confirmDeleteCape(cape)"
+										>
+											<TrashIcon />
+										</button>
+									</ButtonStyled>
+								</div>
+							</div>
+						</div>
+					</Accordion>
+				</section>
 			</div>
 		</div>
 	</div>
@@ -1392,5 +1790,24 @@ await refreshSelectedAccount()
 	@media (max-width: 700px) {
 		grid-template-columns: 1fr;
 	}
+}
+
+.cape-card {
+	@apply flex w-full min-w-0 flex-col items-center justify-center gap-3 overflow-hidden rounded-[20px] border border-surface-4 bg-surface-3 px-3 text-center font-semibold text-contrast transition-colors enabled:hover:bg-surface-4 disabled:opacity-60;
+	aspect-ratio: 31 / 40;
+}
+
+.cape-card[aria-pressed='true'] {
+	@apply border-brand bg-brand-highlight;
+}
+
+.cape-atlas {
+	position: absolute;
+	left: -10%;
+	top: -6.25%;
+	width: 640%;
+	height: 200%;
+	max-width: none;
+	image-rendering: pixelated;
 }
 </style>

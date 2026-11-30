@@ -12,6 +12,9 @@ pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
             get_available_skins,
             add_and_equip_custom_skin,
             equip_skin,
+            equip_society_cape,
+            upload_society_cape,
+            remove_society_cape,
             remove_custom_skin,
             save_custom_skin,
             set_custom_skin_order,
@@ -19,6 +22,7 @@ pub fn init<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
             flush_pending_skin_change,
             flush_pending_skin_change_for_profile,
             normalize_skin_texture,
+            load_cape_preview_texture,
             get_dragged_skin_data,
         ])
         .build()
@@ -61,6 +65,24 @@ pub async fn add_and_equip_custom_skin(
 #[tauri::command]
 pub async fn equip_skin(skin: Skin) -> Result<()> {
     Ok(minecraft_skins::equip_skin(skin).await?)
+}
+
+#[tauri::command]
+pub async fn equip_society_cape(cape_id: Option<uuid::Uuid>) -> Result<()> {
+    Ok(minecraft_skins::equip_society_cape(cape_id).await?)
+}
+
+#[tauri::command]
+pub async fn upload_society_cape(
+    texture_blob: Bytes,
+    name: Option<String>,
+) -> Result<Cape> {
+    Ok(minecraft_skins::upload_society_cape(texture_blob, name).await?)
+}
+
+#[tauri::command]
+pub async fn remove_society_cape(cape_id: uuid::Uuid) -> Result<()> {
+    Ok(minecraft_skins::remove_society_cape(cape_id).await?)
 }
 
 /// `invoke('plugin:minecraft-skins|remove_custom_skin', skin)`
@@ -145,6 +167,14 @@ pub async fn normalize_skin_texture(
     } else {
         Ok(minecraft_skins::normalize_skin_texture(&texture).await?)
     }
+}
+
+#[tauri::command]
+pub async fn load_cape_preview_texture(
+    texture: url::Url,
+) -> Result<tauri::ipc::Response> {
+    let png = minecraft_skins::load_cape_preview_texture(&texture).await?;
+    Ok(tauri::ipc::Response::new(png.to_vec()))
 }
 
 /// `invoke('plugin:minecraft-skins|get_dragged_skin_data', path)`

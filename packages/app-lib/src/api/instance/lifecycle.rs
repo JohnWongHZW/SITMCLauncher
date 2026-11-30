@@ -175,6 +175,7 @@ pub async fn edit_icon(
 #[tracing::instrument]
 pub async fn remove(instance_id: &str) -> crate::Result<()> {
     let state = State::get().await?;
+    let _guard = state.process_manager.begin_instance_launch(instance_id)?;
 
     if let Some(owner) = crate::api::managed::managed_owner(instance_id).await?
         && owner.required
@@ -190,9 +191,8 @@ pub async fn remove(instance_id: &str) -> crate::Result<()> {
     let instance =
         instance_rows::get_instance_display_info(instance_id, &state.pool)
             .await?;
-    crate::state::remove_instance(instance_id, &state).await?;
-
     if let Some(instance) = instance {
+        crate::state::remove_instance(instance_id, &state).await?;
         emit_instance(&instance.id, InstancePayloadType::Removed).await?;
     }
 

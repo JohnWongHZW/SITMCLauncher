@@ -153,7 +153,7 @@
 								{{ formatMessage(commonMessages.repairButton) }}
 							</button>
 						</ButtonStyled>
-						<ButtonStyled v-else-if="playing === true" color="red" size="large">
+						<ButtonStyled v-else-if="isPlaying === true" color="red" size="large">
 							<button :disabled="stopping" @click="stopInstance">
 								<StopCircleIcon />
 								{{
@@ -164,7 +164,7 @@
 							</button>
 						</ButtonStyled>
 						<ButtonStyled
-							v-else-if="playing === false && loading === false && !isServerInstance"
+							v-else-if="isPlaying === false && isStarting === false && !isServerInstance"
 							color="brand"
 							size="large"
 						>
@@ -174,7 +174,7 @@
 							</button>
 						</ButtonStyled>
 						<div
-							v-else-if="playing === false && loading === false && isServerInstance"
+							v-else-if="isPlaying === false && isStarting === false && isServerInstance"
 							class="joined-buttons"
 						>
 							<ButtonStyled color="brand" size="large">
@@ -212,7 +212,7 @@
 							</ButtonStyled>
 						</div>
 						<ButtonStyled
-							v-else-if="loading === true && playing === false"
+							v-else-if="isStarting === true && isPlaying === false"
 							color="brand"
 							size="large"
 						>
@@ -295,7 +295,7 @@
 							:instance="instance"
 							:options="options"
 							:offline="offline"
-							:playing="playing"
+							:playing="isPlaying"
 							:installed="instance.install_stage !== 'installed'"
 							:is-server-instance="isServerInstance"
 							:open-settings="() => settingsModal?.show(1)"
@@ -419,6 +419,7 @@ import {
 	run,
 } from '@/helpers/instance'
 import { getDisplayInstanceIcon } from '@/helpers/instance-icons'
+import { useInstanceLaunchState } from '@/helpers/instance-launch-state'
 import { get_by_instance_id } from '@/helpers/process'
 import type { GameInstance } from '@/helpers/types'
 import { createInstanceShortcut, showInstanceInFolder } from '@/helpers/utils.js'
@@ -502,6 +503,9 @@ const postUpgradeNotice = computed(() => postUpgradeNoticeQuery.data.value ?? nu
 const symlinkWarning = useSymlinkWarningDismiss(instanceId)
 const playing = ref(false)
 const loading = ref(false)
+const launchState = useInstanceLaunchState()
+const isPlaying = computed(() => playing.value || launchState.isRunning(props.id))
+const isStarting = computed(() => loading.value || launchState.isStarting(props.id))
 const launchElapsedSeconds = ref(0)
 const subpagePending = ref(false)
 const stopping = ref(false)
@@ -706,7 +710,7 @@ watch(
 const options = ref<InstanceType<typeof ContextMenu> | null>(null)
 
 const startInstance = async () => {
-	if (!instance.value) return
+	if (!instance.value || isPlaying.value || isStarting.value) return
 
 	loading.value = true
 	launchElapsedSeconds.value = 0
