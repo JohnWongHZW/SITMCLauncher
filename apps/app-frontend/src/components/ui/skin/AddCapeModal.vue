@@ -38,11 +38,26 @@
 					<h2 class="mb-2 text-base font-semibold">
 						{{ formatMessage(messages.textureSection) }}
 					</h2>
-					<ButtonStyled>
-						<button type="button" class="!shadow-none" :disabled="isSaving" @click="openFileBrowser">
-							<UploadIcon /> {{ formatMessage(messages.replaceTextureButton) }}
-						</button>
-					</ButtonStyled>
+					<div class="flex flex-wrap items-center gap-3">
+						<ButtonStyled>
+							<button
+								type="button"
+								class="!shadow-none"
+								:disabled="isSaving"
+								@click="openFileBrowser"
+							>
+								<UploadIcon /> {{ formatMessage(messages.replaceTextureButton) }}
+							</button>
+						</ButtonStyled>
+						<span v-if="capeDimensions" class="text-xs font-medium text-secondary">
+							{{
+								formatMessage(messages.detectedDimensions, {
+									width: capeDimensions.width,
+									height: capeDimensions.height,
+								})
+							}}
+						</span>
+					</div>
 					<input
 						ref="capeFileInput"
 						type="file"
@@ -53,6 +68,38 @@
 					<p class="mb-0 mt-2 text-xs text-secondary">
 						{{ formatMessage(messages.formatHint) }}
 					</p>
+					<div
+						v-if="isOversizedCape && capeDimensions"
+						class="mt-3 flex flex-col gap-2 rounded-lg border border-surface-4 bg-surface-3 p-3 text-xs text-secondary"
+					>
+						<p class="m-0 leading-relaxed text-contrast">
+							{{
+								formatMessage(messages.oversizedNotice, {
+									width: capeDimensions.width,
+									height: capeDimensions.height,
+								})
+							}}
+						</p>
+						<label class="flex cursor-pointer items-center gap-2 text-contrast">
+							<input
+								v-model="autoResizeOversized"
+								type="checkbox"
+								:disabled="isSaving"
+								class="accent-brand"
+							/>
+							<span>{{ formatMessage(messages.autoResizeOption) }}</span>
+						</label>
+						<div>
+							<button
+								type="button"
+								class="inline-flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-xs font-semibold text-brand underline"
+								@click="openWebSkinLibrary"
+							>
+								<ExternalIcon class="size-3.5" />
+								{{ formatMessage(messages.openWebUpload) }}
+							</button>
+						</div>
+					</div>
 				</section>
 			</div>
 		</div>
@@ -82,7 +129,7 @@
 </template>
 
 <script setup lang="ts">
-import { CheckIcon, SpinnerIcon, UploadIcon, XIcon } from '@modrinth/assets'
+import { CheckIcon, ExternalIcon, SpinnerIcon, UploadIcon, XIcon } from '@modrinth/assets'
 import {
 	ButtonStyled,
 	commonMessages,
@@ -93,13 +140,19 @@ import {
 } from '@modrinth/ui'
 import SkinPreviewRenderer from '@modrinth/ui/src/components/skin/SkinPreviewRenderer.vue'
 import { arrayBufferToBase64 } from '@modrinth/utils'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { computed, ref, useTemplateRef } from 'vue'
 
+import { SitmcConfig } from '@/config'
 import {
+	canDownscaleCapeForSociety,
 	type Cape,
+	type PngDimensions,
+	readPngDimensions,
+	resizeCapePngToMax,
 	type SkinModel,
 	upload_society_cape,
-	validate_cape_texture,
+	validateLocalPngDataUrl,
 } from '@/helpers/skins.ts'
 
 const props = defineProps<{
@@ -109,7 +162,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-	(event: 'saved', cape: Cape): void
+	(event: 'saved', payload: { cape: Cape; resizedFrom?: PngDimensions }): void
 }>()
 
 const messages = defineMessages({
@@ -133,9 +186,26 @@ const messages = defineMessages({
 		id: 'app.skins.modal.replace-texture-button',
 		defaultMessage: 'Replace texture',
 	},
+	detectedDimensions: {
+		id: 'app.skins.capes.modal.detected-dimensions',
+		defaultMessage: 'Current size: {width}×{height}',
+	},
 	formatHint: {
 		id: 'app.skins.capes.modal.format-hint',
 		defaultMessage: 'PNG cape texture in 2:1 multiples of 64x32 (up to 1024x512).',
+	},
+	oversizedNotice: {
+		id: 'app.skins.capes.modal.oversized-notice',
+		defaultMessage:
+			'This cape is {width}×{height}, which exceeds the skin site launcher API limit of 1024×512. The original file will be tried first; if rejected, it can be scaled down to 1024×512 automatically, or you can upload the original on the web skin site.',
+	},
+	autoResizeOption: {
+		id: 'app.skins.capes.modal.auto-resize-option',
+		defaultMessage: 'Automatically resize to 1024×512 if rejected by the API limit',
+	},
+	openWebUpload: {
+		id: 'app.skins.capes.modal.open-web-upload',
+		defaultMessage: 'Upload original on the web skin site',
 	},
 	savingTooltip: {
 		id: 'app.skins.modal.saving-tooltip',
@@ -159,8 +229,11 @@ const capeFileInput = useTemplateRef<HTMLInputElement>('capeFileInput')
 const capeBytes = ref<Uint8Array | null>(null)
 const previewCapeUrl = ref<string>('')
 const capeName = ref<string>('')
+const capeDimensions = ref<PngDimensions | null>(null)
+const autoResizeOversized = ref(true)
 const isSaving = ref(false)
 
+const isOversizedCape = computed(() => canDownscaleCapeForSociety(capeDimensions.value))
 const disableSave = computed(() => !capeBytes.value || !previewCapeUrl.value)
 
 const saveTooltip = computed(() => {
@@ -173,6 +246,8 @@ function resetState() {
 	capeBytes.value = null
 	previewCapeUrl.value = ''
 	capeName.value = ''
+	capeDimensions.value = null
+	autoResizeOversized.value = true
 	isSaving.value = false
 }
 
@@ -186,15 +261,32 @@ function stripPngExtension(fileName?: string): string {
 	return base.replace(/\.png$/i, '').trim().slice(0, 64)
 }
 
+function isOversizedSiteError(error: unknown): boolean {
+	const text =
+		error instanceof Error
+			? error.message
+			: typeof error === 'string'
+				? error
+				: JSON.stringify(error ?? '')
+	return /invalid_size|cannot be \d+x\d+|file_too_large|\b413\b/i.test(text)
+}
+
+async function openWebSkinLibrary() {
+	await openUrl(SitmcConfig.skinLibraryUrl).catch((error) => handleError(error as Error))
+}
+
 async function showNew(
 	e: MouseEvent,
 	bytes: Uint8Array,
 	dataUrl: string,
 	suggestedFileName?: string,
+	dimensions?: PngDimensions,
 ) {
 	capeBytes.value = bytes
 	previewCapeUrl.value = dataUrl
+	capeDimensions.value = dimensions ?? readPngDimensions(bytes)
 	capeName.value = stripPngExtension(suggestedFileName)
+	autoResizeOversized.value = true
 	isSaving.value = false
 	modal.value?.show(e)
 }
@@ -215,10 +307,12 @@ async function onFileInputChange(e: Event) {
 	try {
 		const buffer = await file.arrayBuffer()
 		const bytes = new Uint8Array(buffer)
+		readPngDimensions(bytes)
 		const dataUrl = `data:image/png;base64,${arrayBufferToBase64(bytes)}`
-		await validate_cape_texture(dataUrl)
+		const decodedDimensions = await validateLocalPngDataUrl(dataUrl)
 		capeBytes.value = bytes
 		previewCapeUrl.value = dataUrl
+		capeDimensions.value = decodedDimensions
 		if (!capeName.value.trim()) {
 			capeName.value = stripPngExtension(file.name)
 		}
@@ -235,9 +329,26 @@ async function save() {
 	if (!capeBytes.value || isSaving.value) return
 	isSaving.value = true
 	try {
-		const uploaded = await upload_society_cape(capeBytes.value, capeName.value)
-		emit('saved', uploaded)
-		hide()
+		try {
+			const uploaded = await upload_society_cape(capeBytes.value, capeName.value)
+			emit('saved', { cape: uploaded })
+			hide()
+			return
+		} catch (firstError) {
+			if (
+				!autoResizeOversized.value ||
+				!isOversizedCape.value ||
+				!capeDimensions.value ||
+				!previewCapeUrl.value ||
+				!isOversizedSiteError(firstError)
+			) {
+				throw firstError
+			}
+			const resizedBytes = await resizeCapePngToMax(previewCapeUrl.value)
+			const uploaded = await upload_society_cape(resizedBytes, capeName.value)
+			emit('saved', { cape: uploaded, resizedFrom: { ...capeDimensions.value } })
+			hide()
+		}
 	} catch (error) {
 		if (props.describeError) {
 			const described = props.describeError(error)

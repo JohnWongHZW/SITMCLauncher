@@ -5738,6 +5738,12 @@
   "app.skins.add-button.drag-and-drop": {
     "message": "Drag and drop"
   },
+  "app.skins.appearance-applied.text": {
+    "message": "Your skin and cape changes have been applied together."
+  },
+  "app.skins.appearance-applied.title": {
+    "message": "Skin and cape updated"
+  },
   "app.skins.applied.text": {
     "message": "{name} is now what your character wears."
   },
@@ -5752,6 +5758,9 @@
   },
   "app.skins.capes.added": {
     "message": "Cape added to your closet"
+  },
+  "app.skins.capes.added-resized": {
+    "message": "Scaled from {width}×{height} to 1024×512 to match the skin site API limit."
   },
   "app.skins.capes.applied": {
     "message": "Cape updated"
@@ -5775,10 +5784,16 @@
     "message": "You have no saved capes."
   },
   "app.skins.capes.error.invalid-size": {
-    "message": "Texture dimensions were rejected by the skin site. Capes must be PNG images in 2:1 multiples of 64x32 (up to 1024x512)."
+    "message": "Texture dimensions were rejected by the skin site launcher API (capes must be 2:1 multiples of 64×32 up to 1024×512). Enable auto-resize or upload the original on the web skin site."
   },
   "app.skins.capes.modal.add-title": {
     "message": "Adding a cape"
+  },
+  "app.skins.capes.modal.auto-resize-option": {
+    "message": "Automatically resize to 1024×512 if rejected by the API limit"
+  },
+  "app.skins.capes.modal.detected-dimensions": {
+    "message": "Current size: {width}×{height}"
   },
   "app.skins.capes.modal.format-hint": {
     "message": "PNG cape texture in 2:1 multiples of 64x32 (up to 1024x512)."
@@ -5788,6 +5803,12 @@
   },
   "app.skins.capes.modal.name-section": {
     "message": "Cape name"
+  },
+  "app.skins.capes.modal.open-web-upload": {
+    "message": "Upload original on the web skin site"
+  },
+  "app.skins.capes.modal.oversized-notice": {
+    "message": "This cape is {width}×{height}, which exceeds the skin site launcher API limit of 1024×512. The original file will be tried first; if rejected, it can be scaled down to 1024×512 automatically, or you can upload the original on the web skin site."
   },
   "app.skins.capes.modal.upload-first-tooltip": {
     "message": "Select a cape PNG first!"
@@ -5918,6 +5939,12 @@
   "app.skins.site-error.auth.title": {
     "message": "Sign in again to manage your skins"
   },
+  "app.skins.site-error.classic-square.text": {
+    "message": "This is a standard 64×64 Steve (wide-arm) skin, but the skin site launcher plugin currently only accepts 2:1 (64×32) for Steve uploads. Please upload it on the web skin site instead."
+  },
+  "app.skins.site-error.classic-square.title": {
+    "message": "The launcher upload API currently rejects 64×64 wide-arm skins"
+  },
   "app.skins.site-error.generic.text": {
     "message": "The skin site answered: {detail}"
   },
@@ -5934,7 +5961,7 @@
     "message": "The site refused the texture. It has to be a PNG that follows the size rules it shows on its upload page."
   },
   "app.skins.site-error.rejected.title": {
-    "message": "The skin site rejected this skin"
+    "message": "The skin site rejected this texture"
   },
   "app.skins.site-error.server.text": {
     "message": "The site reported an error. Try again later."

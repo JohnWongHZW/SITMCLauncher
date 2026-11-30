@@ -956,6 +956,61 @@ pub async fn equip_society_cape(cape_id: Option<Uuid>) -> crate::Result<()> {
     sitmc_site::equip_texture(&credentials, None, Some(cape_tid)).await
 }
 
+/// Equips a society skin, cape, or both in a single skin-site request.
+///
+/// Leaving `skin` as `None` keeps the skin slot untouched; leaving `change_cape`
+/// as `false` keeps the cape slot untouched. Setting `change_cape = true` with
+/// `cape_id = None` unequips the cape (`cape: 0`).
+#[tracing::instrument]
+pub async fn equip_society_appearance(
+    skin: Option<Skin>,
+    change_cape: bool,
+    cape_id: Option<Uuid>,
+) -> crate::Result<()> {
+    let state = State::get().await?;
+    let credentials = Credentials::get_default_credential(&state.pool)
+        .await?
+        .ok_or(ErrorKind::NoCredentialsError)?;
+    ensure_skin_management_supported(&credentials)?;
+    if !credentials.is_supported_provider() {
+        return Err(ErrorKind::InputError(
+            "This operation requires a society account".to_string(),
+        )
+        .into());
+    }
+
+    let skin_tid = skin
+        .as_ref()
+        .map(|s| {
+            sitmc_site::texture_id(s).ok_or_else(|| {
+                ErrorKind::InputError(
+                    "This skin does not belong to the society's skin site"
+                        .to_string(),
+                )
+            })
+        })
+        .transpose()?;
+
+    let cape_slot = if change_cape {
+        let tid = cape_id
+            .map(|id| {
+                sitmc_site::cape_tid_from_uuid(id).ok_or_else(|| {
+                    ErrorKind::InputError("Invalid society cape".to_string())
+                })
+            })
+            .transpose()?;
+        Some(tid)
+    } else {
+        None
+    };
+
+    if skin_tid.is_none() && cape_slot.is_none() {
+        return Ok(());
+    }
+
+    sitmc_site::equip_texture(&credentials, skin_tid, cape_slot).await
+}
+
 /// Uploads a local cape PNG to the society skin site closet without changing
 /// the currently equipped skin or cape.
 #[tracing::instrument(skip(texture_blob))]

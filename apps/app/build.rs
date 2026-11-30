@@ -219,6 +219,7 @@ fn main() {
                         "add_and_equip_custom_skin",
                         "equip_skin",
                         "equip_society_cape",
+                        "equip_society_appearance",
                         "upload_society_cape",
                         "remove_society_cape",
                         "remove_custom_skin",

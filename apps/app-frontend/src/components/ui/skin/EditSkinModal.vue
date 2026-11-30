@@ -147,8 +147,12 @@ const messages = defineMessages({
 	},
 })
 
+const props = defineProps<{
+	describeError?: (error: unknown) => { title: string; text: string }
+}>()
+
 const { formatMessage } = useVIntl()
-const { handleError } = injectNotificationManager()
+const { addNotification, handleError } = injectNotificationManager()
 
 const modal = useTemplateRef('modal')
 const textureFileInput = useTemplateRef<HTMLInputElement>('textureFileInput')
@@ -328,7 +332,12 @@ async function save() {
 
 		hide()
 	} catch (err) {
-		handleError(err)
+		if (props.describeError) {
+			const described = props.describeError(err)
+			addNotification({ type: 'error', title: described.title, text: described.text })
+		} else {
+			handleError(err)
+		}
 	} finally {
 		isSaving.value = false
 	}

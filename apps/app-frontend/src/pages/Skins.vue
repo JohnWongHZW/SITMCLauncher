@@ -44,10 +44,10 @@ import { getSocietySignInMethod } from '@/helpers/accounts'
 import { check_reachable, get_default_user, users } from '@/helpers/auth'
 import type { RenderResult } from '@/helpers/rendering/batch-skin-renderer.ts'
 import { skinBlobUrlMap } from '@/helpers/rendering/batch-skin-renderer.ts'
-import type { Cape, Skin, SkinTextureUrl } from '@/helpers/skins.ts'
+import type { Cape, PngDimensions, Skin, SkinTextureUrl } from '@/helpers/skins.ts'
 import {
 	equip_skin,
-	equip_society_cape,
+	equip_society_appearance,
 	filterSavedSkins,
 	flush_pending_skin_change,
 	flush_pending_skin_change_for_profile,
@@ -56,11 +56,12 @@ import {
 	get_cape_preview_texture,
 	get_normalized_skin_texture,
 	normalize_skin_texture,
+	readPngDimensions,
 	remove_custom_skin,
 	remove_society_cape,
 	save_custom_skin,
 	set_custom_skin_order,
-	validate_cape_texture,
+	validateLocalPngDataUrl,
 } from '@/helpers/skins.ts'
 import { useTheming } from '@/store/state'
 
@@ -204,12 +205,21 @@ const messages = defineMessages({
 	},
 	siteRejectedTitle: {
 		id: 'app.skins.site-error.rejected.title',
-		defaultMessage: 'The skin site rejected this skin',
+		defaultMessage: 'The skin site rejected this texture',
 	},
 	siteRejectedText: {
 		id: 'app.skins.site-error.rejected.text',
 		defaultMessage:
 			'The site refused the texture. It has to be a PNG that follows the size rules it shows on its upload page.',
+	},
+	siteClassicSquareTitle: {
+		id: 'app.skins.site-error.classic-square.title',
+		defaultMessage: 'The launcher upload API currently rejects 64×64 wide-arm skins',
+	},
+	siteClassicSquareText: {
+		id: 'app.skins.site-error.classic-square.text',
+		defaultMessage:
+			'This is a standard 64×64 Steve (wide-arm) skin, but the skin site launcher plugin currently only accepts 2:1 (64×32) for Steve uploads. Please upload it on the web skin site instead.',
 	},
 	siteMissingTitle: {
 		id: 'app.skins.site-error.missing.title',
@@ -243,6 +253,14 @@ const messages = defineMessages({
 	skinAppliedText: {
 		id: 'app.skins.applied.text',
 		defaultMessage: '{name} is now what your character wears.',
+	},
+	appearanceAppliedTitle: {
+		id: 'app.skins.appearance-applied.title',
+		defaultMessage: 'Skin and cape updated',
+	},
+	appearanceAppliedText: {
+		id: 'app.skins.appearance-applied.text',
+		defaultMessage: 'Your skin and cape changes have been applied together.',
 	},
 	cooldown: {
 		id: 'app.skins.cooldown',
@@ -338,7 +356,12 @@ const authServerQuery = useQuery({
 	refetchOnWindowFocus: false,
 })
 const currentCape = computed(() => {
-	const id = capePreview.value === undefined ? selectedSkin.value?.cape_id : capePreview.value
+	const id =
+		capePreview.value === undefined
+			? isSocietySkinSite.value
+				? equippedCapeId.value
+				: selectedSkin.value?.cape_id
+			: capePreview.value
 	if (id) {
 		const overrideCape = capes.value.find((c) => c.id === id)
 		if (overrideCape) {
@@ -394,7 +417,7 @@ const isSkinManagementReadOnly = computed(
 				(offline.value || (authServerQuery.isError.value && !authServerQuery.isLoading.value)))),
 )
 const hasPendingSkinChange = computed(
-	() => !skinsMatch(selectedSkin.value, originalSelectedSkin.value),
+	() => !skinsMatchForSelection(selectedSkin.value, originalSelectedSkin.value),
 )
 const equippedCapeId = computed(() => capes.value.find((cape) => cape.is_equipped)?.id ?? null)
 const hasPendingCapeChange = computed(
@@ -410,6 +433,10 @@ const capeMessages = defineMessages({
 	empty: { id: 'app.skins.capes.empty', defaultMessage: 'You have no saved capes.' },
 	applied: { id: 'app.skins.capes.applied', defaultMessage: 'Cape updated' },
 	added: { id: 'app.skins.capes.added', defaultMessage: 'Cape added to your closet' },
+	addedResized: {
+		id: 'app.skins.capes.added-resized',
+		defaultMessage: 'Scaled from {width}×{height} to 1024×512 to match the skin site API limit.',
+	},
 	deleteButton: { id: 'app.skins.capes.delete-button', defaultMessage: 'Delete cape' },
 	deleteTitle: {
 		id: 'app.skins.capes.delete-modal.title',
@@ -424,7 +451,7 @@ const capeMessages = defineMessages({
 	invalidSizeText: {
 		id: 'app.skins.capes.error.invalid-size',
 		defaultMessage:
-			'Texture dimensions were rejected by the skin site. Capes must be PNG images in 2:1 multiples of 64x32 (up to 1024x512).',
+			'Texture dimensions were rejected by the skin site launcher API (capes must be 2:1 multiples of 64×32 up to 1024×512). Enable auto-resize or upload the original on the web skin site.',
 	},
 })
 
@@ -439,33 +466,81 @@ async function focusSavedCapes() {
 function previewCape(capeId: string | null) {
 	if (!isSocietySkinSite.value || isApplyingSkin.value) return
 	showCapeSide.value = true
-	selectedSkin.value = originalSelectedSkin.value
 	capePreview.value = capeId === equippedCapeId.value ? undefined : capeId
 }
 
-async function applySelectedCape() {
-	const capeId = capePreview.value
-	if (
-		capeId === undefined ||
-		!hasPendingCapeChange.value ||
-		!isSocietySkinSite.value ||
-		isApplyingSkin.value ||
-		isSkinManagementCoolingDown.value
-	)
+async function applyPendingAppearance() {
+	if (isApplyingSkin.value || isSkinManagementCoolingDown.value || isSkinManagementReadOnly.value) {
 		return
+	}
+
+	if (!isSocietySkinSite.value) {
+		await applySelectedSkin()
+		return
+	}
+
+	const changeSkinPending = hasPendingSkinChange.value && selectedSkin.value !== null
+	const changeCapePending = hasPendingCapeChange.value && capePreview.value !== undefined
+	if (!changeSkinPending && !changeCapePending) {
+		return
+	}
+
+	const skinToApply = changeSkinPending ? selectedSkin.value : null
+	const nextCapeId = changeCapePending ? capePreview.value! : equippedCapeId.value
+
 	isApplyingSkin.value = true
 	try {
-		await equip_society_cape(capeId)
-		capes.value = capes.value.map((cape) => ({ ...cape, is_equipped: cape.id === capeId }))
-		if (originalSelectedSkin.value) {
-			skins.value = skins.value.map((skin) =>
-				skin.is_equipped ? { ...skin, cape_id: capeId ?? undefined } : skin,
-			)
-			setLocallyEquippedSkin({ ...originalSelectedSkin.value, cape_id: capeId ?? undefined })
+		await equip_society_appearance(skinToApply, changeCapePending, changeCapePending ? nextCapeId : null)
+
+		if (changeCapePending) {
+			capes.value = capes.value.map((cape) => ({ ...cape, is_equipped: cape.id === nextCapeId }))
 		}
+
+		const targetSkin = skinToApply ?? originalSelectedSkin.value
+		if (targetSkin) {
+			skins.value = skins.value.map((skin) => {
+				const isEquipped = skinsMatchForSelection(skin, targetSkin)
+				return {
+					...skin,
+					is_equipped: isEquipped,
+					cape_id: isEquipped ? (nextCapeId ?? undefined) : undefined,
+				}
+			})
+			const updatedEquippedSkin =
+				skins.value.find((skin) => skin.is_equipped) ?? {
+					...targetSkin,
+					is_equipped: true,
+					cape_id: nextCapeId ?? undefined,
+				}
+			originalSelectedSkin.value = updatedEquippedSkin
+			selectedSkin.value = updatedEquippedSkin
+			void accountsCard.value?.setEquippedSkin(updatedEquippedSkin)
+		}
+
 		capePreview.value = undefined
 		startSkinWriteCooldown()
-		notifications.addNotification({ type: 'success', title: formatMessage(capeMessages.applied) })
+
+		if (changeSkinPending && changeCapePending) {
+			notifications.addNotification({
+				type: 'success',
+				title: formatMessage(messages.appearanceAppliedTitle),
+				text: formatMessage(messages.appearanceAppliedText),
+			})
+		} else if (changeSkinPending && skinToApply) {
+			notifications.addNotification({
+				type: 'success',
+				title: formatMessage(messages.skinAppliedTitle),
+				text: formatMessage(messages.skinAppliedText, {
+					name: skinToApply.name ?? '',
+				}),
+			})
+		} else {
+			notifications.addNotification({
+				type: 'success',
+				title: formatMessage(capeMessages.applied),
+			})
+		}
+
 		schedulePendingSkinRefresh()
 	} catch (error) {
 		const described = describeSiteError(error)
@@ -487,10 +562,14 @@ async function onAddCapeFileInputChange(e: Event) {
 	const file = files?.[0]
 	if (!file) return
 
-	await processCapeFileBuffer(await file.arrayBuffer(), file.name)
-
-	if (addCapeFileInput.value) {
-		addCapeFileInput.value.value = ''
+	try {
+		await processCapeFileBuffer(await file.arrayBuffer(), file.name)
+	} catch (error) {
+		handleError(error as Error)
+	} finally {
+		if (addCapeFileInput.value) {
+			addCapeFileInput.value.value = ''
+		}
 	}
 }
 
@@ -516,24 +595,30 @@ async function onAddCapeDrop(event: DragEvent) {
 	)
 	if (!file) return
 
-	await processCapeFileBuffer(await file.arrayBuffer(), file.name)
-}
-
-async function processCapeFileBuffer(buffer: Uint8Array | ArrayBuffer, suggestedName?: string) {
-	if (!isSocietySkinSite.value || isSkinManagementReadOnly.value) return
-
-	const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer)
-	const dataUrl = `data:image/png;base64,${arrayBufferToBase64(bytes)}`
 	try {
-		await validate_cape_texture(dataUrl)
-		const fakeEvent = new MouseEvent('click')
-		await addCapeModal.value?.showNew(fakeEvent, bytes, dataUrl, suggestedName)
+		await processCapeFileBuffer(await file.arrayBuffer(), file.name)
 	} catch (error) {
 		handleError(error as Error)
 	}
 }
 
-function onCapeSaved(uploadedCape: Cape) {
+async function processCapeFileBuffer(buffer: Uint8Array | ArrayBuffer, suggestedName?: string) {
+	if (!isSocietySkinSite.value || isSkinManagementReadOnly.value) return
+
+	try {
+		const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer)
+		readPngDimensions(bytes)
+		const dataUrl = `data:image/png;base64,${arrayBufferToBase64(bytes)}`
+		const dimensions = await validateLocalPngDataUrl(dataUrl)
+		const fakeEvent = new MouseEvent('click')
+		await addCapeModal.value?.showNew(fakeEvent, bytes, dataUrl, suggestedName, dimensions)
+	} catch (error) {
+		handleError(error as Error)
+	}
+}
+
+function onCapeSaved(payload: { cape: Cape; resizedFrom?: PngDimensions }) {
+	const uploadedCape = payload.cape
 	const existingIndex = capes.value.findIndex((cape) => cape.id === uploadedCape.id)
 	if (existingIndex === -1) {
 		capes.value = [uploadedCape, ...capes.value]
@@ -544,12 +629,16 @@ function onCapeSaved(uploadedCape: Cape) {
 	}
 	showCapeSide.value = true
 	savedCapesOpen.value = true
-	selectedSkin.value = originalSelectedSkin.value
 	capePreview.value = uploadedCape.id === equippedCapeId.value ? undefined : uploadedCape.id
-	startSkinWriteCooldown()
 	notifications.addNotification({
 		type: 'success',
 		title: formatMessage(capeMessages.added),
+		text: payload.resizedFrom
+			? formatMessage(capeMessages.addedResized, {
+					width: payload.resizedFrom.width,
+					height: payload.resizedFrom.height,
+				})
+			: undefined,
 	})
 	void loadCapes()
 }
@@ -709,8 +798,13 @@ async function loadSkins() {
 				? mergeEquippedSkin(loadedSkins, locallyKnownEquippedSkin)
 				: loadedSkins
 		generateSkinPreviews(skins.value, capes.value)
-		selectedSkin.value = skins.value.find((s) => s.is_equipped) ?? null
-		originalSelectedSkin.value = selectedSkin.value
+		const equippedSkin = skins.value.find((s) => s.is_equipped) ?? null
+		const preservedPreview =
+			hasPendingSkinChange.value && selectedSkin.value
+				? skins.value.find((s) => skinsMatchForSelection(s, selectedSkin.value))
+				: undefined
+		originalSelectedSkin.value = equippedSkin
+		selectedSkin.value = preservedPreview ?? equippedSkin
 	} catch (error) {
 		if (accountId !== currentUserId.value || isClassicSocietySession.value) return
 		console.warn('[skins] failed to load the available skins', error)
@@ -751,6 +845,17 @@ function skinsMatch(a?: Skin | null, b?: Skin | null) {
 	)
 }
 
+function skinsMatchForSelection(a?: Skin | null, b?: Skin | null) {
+	if (isSocietySkinSite.value) {
+		return (
+			a?.source === b?.source &&
+			a?.texture_key === b?.texture_key &&
+			a?.variant === b?.variant
+		)
+	}
+	return skinsMatch(a, b)
+}
+
 function skinsMatchIgnoringSource(a?: Skin | null, b?: Skin | null) {
 	return (
 		a?.texture_key === b?.texture_key &&
@@ -760,11 +865,11 @@ function skinsMatchIgnoringSource(a?: Skin | null, b?: Skin | null) {
 }
 
 function isSkinSelected(skin: Skin) {
-	return skinsMatch(selectedSkin.value, skin)
+	return skinsMatchForSelection(selectedSkin.value, skin)
 }
 
 function isSkinActive(skin: Skin) {
-	return hasPendingSkinChange.value && skinsMatch(originalSelectedSkin.value, skin)
+	return hasPendingSkinChange.value && skinsMatchForSelection(originalSelectedSkin.value, skin)
 }
 
 function getErrorMessage(error: unknown) {
@@ -812,17 +917,26 @@ function describeSiteError(error: unknown): SiteErrorMessage {
 			text: formatMessage(messages.siteMissingText),
 		}
 	}
+	if (/classic model needs a 2:1 texture/i.test(raw)) {
+		return {
+			title: formatMessage(messages.siteClassicSquareTitle),
+			text: formatMessage(messages.siteClassicSquareText),
+		}
+	}
+	if (/invalid_size|cannot be \d+x\d+|multiple of 64x32|needs a [12]:1 texture/i.test(raw)) {
+		return {
+			title: formatMessage(messages.siteRejectedTitle),
+			text: formatMessage(capeMessages.invalidSizeText),
+		}
+	}
 	if (
-		/\b(400|409|413|415|422)\b|validate_failed|file_too_large|invalid_(size|image|type|name)|wrong_texture_type|missing_(player|file|name|texture)/i.test(
+		/\b(400|409|413|415|422)\b|validate_failed|file_too_large|too large|invalid_(image|type|name)|wrong_texture_type|missing_(player|file|name|texture)|not a valid png/i.test(
 			raw,
 		)
 	) {
-		const sizeDetail = /invalid_size|cannot be \d+x\d+|multiple of 64x32/i.test(raw)
-			? formatMessage(capeMessages.invalidSizeText)
-			: formatMessage(messages.siteRejectedText)
 		return {
 			title: formatMessage(messages.siteRejectedTitle),
-			text: sizeDetail,
+			text: formatMessage(messages.siteRejectedText),
 		}
 	}
 	if (/\b5\d\d\b/.test(raw)) {
@@ -857,7 +971,6 @@ function isMinecraftSkinRateLimitError(error: unknown) {
 function changeSkin(newSkin: Skin) {
 	if (isSkinManagementReadOnly.value) return
 
-	capePreview.value = undefined
 	showCapeSide.value = false
 	selectedSkin.value = newSkin
 }
@@ -865,7 +978,7 @@ function changeSkin(newSkin: Skin) {
 function resetSelectedSkin() {
 	capePreview.value = undefined
 	selectedSkin.value =
-		skins.value.find((skin) => skinsMatch(skin, originalSelectedSkin.value)) ??
+		skins.value.find((skin) => skinsMatchForSelection(skin, originalSelectedSkin.value)) ??
 		originalSelectedSkin.value
 }
 
@@ -1210,10 +1323,14 @@ async function onAddSkinFileInputChange(e: Event) {
 		return
 	}
 
-	await processSkinFileBuffer(await file.arrayBuffer())
-
-	if (addSkinFileInput.value) {
-		addSkinFileInput.value.value = ''
+	try {
+		await processSkinFileBuffer(await file.arrayBuffer())
+	} catch (error) {
+		handleError(error as Error)
+	} finally {
+		if (addSkinFileInput.value) {
+			addSkinFileInput.value.value = ''
+		}
 	}
 }
 
@@ -1268,8 +1385,8 @@ async function processSkinFileBuffer(buffer: Uint8Array | ArrayBuffer) {
 	if (isSkinManagementReadOnly.value) return
 
 	const fakeEvent = new MouseEvent('click')
-	const originalSkinTexUrl = `data:image/png;base64,` + arrayBufferToBase64(buffer)
 	try {
+		const originalSkinTexUrl = `data:image/png;base64,` + arrayBufferToBase64(buffer)
 		const skinTextureNormalized = await normalize_skin_texture(originalSkinTexUrl, true)
 		const skinTexUrl: SkinTextureUrl = {
 			original: originalSkinTexUrl,
@@ -1451,7 +1568,7 @@ await refreshSelectedAccount()
 <template>
 	<EditSkinModal
 		ref="editSkinModal"
-		:capes="capes"
+		:describe-error="isSocietySkinSite ? describeSiteError : undefined"
 		@saved="onSkinSaved"
 		@deleted="() => loadSkins()"
 	/>
@@ -1559,7 +1676,7 @@ await refreshSelectedAccount()
 									isApplyingSkin || isSkinManagementReadOnly || isSkinManagementCoolingDown
 								"
 								:title="isSkinManagementCoolingDown ? cooldownHint : undefined"
-								@click="hasPendingCapeChange ? applySelectedCape() : applySelectedSkin()"
+								@click="applyPendingAppearance()"
 							>
 								<SpinnerIcon v-if="isApplyingSkin" class="animate-spin" />
 								<CheckIcon v-else />
