@@ -25,9 +25,17 @@ const catalogModule = await import(
 	).toString('base64')}`
 )
 
-const announcement = catalogModule.getAnnouncementByVersion(version)
+const baseVersion = version.replace(/-.*$/, '')
+const announcement =
+	catalogModule.getAnnouncementByVersion(version) ??
+	catalogModule.getAnnouncementByVersion(baseVersion)
 if (!announcement) {
 	throw new Error(`No bundled announcement found for release ${version}`)
+}
+if (announcement.version !== version) {
+	console.log(
+		`Using the bundled announcement for ${announcement.version} as the ${version} prerelease notes.`,
+	)
 }
 
 const categoryLabels = {
