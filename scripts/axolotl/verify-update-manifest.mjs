@@ -13,6 +13,10 @@ if (manifest.version !== expectedVersion) {
 	throw new Error(`Manifest version ${manifest.version} does not match ${expectedVersion}`)
 }
 
+const repository = (
+	process.env.GITHUB_REPOSITORY ?? 'SIT-Minecraft-Axolotl-Club/SITMCLauncher'
+).toLowerCase()
+
 const requiredPlatforms = [
 	'darwin-aarch64',
 	'darwin-x86_64',
@@ -33,8 +37,7 @@ for (const platform of requiredPlatforms) {
 	const isExpectedUrl =
 		url.protocol === 'https:' &&
 		(source === 'github'
-			? url.hostname === 'github.com' &&
-				pathname.includes('/mystic-stars/axolotl/releases/download/')
+			? url.hostname === 'github.com' && pathname.includes(`/${repository}/releases/download/`)
 			: url.hostname === 'cnb.cool' &&
 				pathname.includes(`/axlmc/axolotl/-/releases/download/${tag.toLowerCase()}/`))
 	if (!isExpectedUrl) {

@@ -28,6 +28,119 @@ export const ANNOUNCEMENT_CHANGE_TYPES: readonly AnnouncementChangeType[] = [
 
 export const launcherAnnouncements: readonly LauncherAnnouncement[] = [
 	{
+		id: 'launcher-2.3.0',
+		version: '2.3.0',
+		publishedAt: '2026-12-01',
+		title: {
+			'en-US': 'SITMC Launcher 2.3.0',
+			'zh-CN': 'SITMC 启动器 2.3.0',
+		},
+		changes: {
+			added: [
+				{
+					'en-US':
+						'You can upload your own cape now. The skins page has an Add cape card: drop in a PNG or pick one, check the back of the model in 3D, give it a name, and it is saved to the society skins site together with the skin in one go.',
+					'zh-CN':
+						'现在可以自己上传披风。皮肤页新增「添加披风」卡片：拖入或选择 PNG，在 3D 模型背面确认效果、填个名字，它会和皮肤一起一次提交到社团皮肤站。',
+				},
+				{
+					'en-US':
+						'Capes larger than the skin site allows are scaled down automatically and retried, using the size the site reports.',
+					'zh-CN': '披风超过皮肤站允许的尺寸时会按站点上报的上限自动等比缩小后重试，不再直接失败。',
+				},
+				{
+					'en-US':
+						'Settings > Game and data can scan and clear the server resource pack cache left behind by older versions. Each server keeps its newest pack, and a running instance is never touched.',
+					'zh-CN':
+						'「设置 → 游戏与数据」可以扫描并清理旧版本残留的服务器资源包缓存：每个服务器保留最新的一份，运行中的实例一律跳过。',
+				},
+				{
+					'en-US':
+						'A short "is running" notice appears for two seconds once the game window is up, so you can tell the button worked.',
+					'zh-CN': '游戏拉起后右下角会显示两秒的「已在运行」提示，点完不用再猜有没有生效。',
+				},
+			],
+			changed: [
+				{
+					'en-US':
+						'Starting a game locks the button everywhere at once: home, recent projects, the instance library, instance details, quick join, the calendar and friend sites all read the same state.',
+					'zh-CN':
+						'运行状态下所有入口一起锁定：首页、最近项目、实例库、实例详情、快速加入、日历和友站现在读同一份运行状态。',
+				},
+				{
+					'en-US':
+						'Download notifications only list the current batch instead of replaying the whole history.',
+					'zh-CN': '下载通知只显示当前这一批，不再把历史记录全部翻出来。',
+				},
+				{
+					'en-US':
+						"The launcher ships with Simplified Chinese and English only. Anyone who had another language selected falls back automatically, and Minecraft's own language setting is untouched.",
+					'zh-CN':
+						'启动器只保留简体中文与英文两套语言包；之前选过其他语言的配置会自动回落到中/英，游戏内语言设置不受影响。',
+				},
+				{
+					'en-US': 'Settings are grouped into Appearance and language / Game and data.',
+					'zh-CN': '设置分组整理为「外观与语言」和「游戏与数据」。',
+				},
+			],
+			removed: [
+				{
+					'en-US':
+						'The Labs tools, the embedded Blockbench skin editor, multiplayer rooms, server management, the upstream content catalogue and AI settings are gone: the launcher now only manages society instances and skins.',
+					'zh-CN':
+						'移除了 Labs 工具、内嵌 Blockbench 皮肤编辑器、多人房间、开服管理、上游内容市场和 AI 设置——启动器现在只负责社团实例与皮肤。',
+				},
+				{
+					'en-US':
+						'Usage reporting, Discord activity, the first-run privacy prompt and the guided tour were removed. Existing settings and database fields are kept as they were.',
+					'zh-CN':
+						'去掉了统计上报、Discord 活动展示、首次启动隐私弹窗和新手引导；原有设置项与数据库字段保持不变。',
+				},
+			],
+			fixed: [
+				{
+					'en-US':
+						'Retrying a modpack download that was interrupted, or that failed because a file was in use, no longer leaves a second "(1)" instance behind.',
+					'zh-CN':
+						'被中断、或因文件被占用而失败的整合包，重试后不会再留下一个带「(1)」的重复实例。',
+				},
+				{
+					'en-US':
+						'An older server pack can no longer be downloaded again after the server published a newer version. That used to install a duplicate instance next to the current one.',
+					'zh-CN':
+						'服务器发布新版本后，旧版本的下载记录不能再重试，避免在当前实例旁边又装一份重复的。',
+				},
+				{
+					'en-US':
+						'Quitting the game on Windows no longer reports a crash. An exit code of 0 does not count as a crash, crash reports from earlier runs are ignored, and an unexpanded ${quickPlayPath} placeholder is no longer mistaken for a mod error.',
+					'zh-CN':
+						'Windows 上正常退游不再被误报为崩溃：退出码 0 不算崩溃，上一轮的崩溃报告会被忽略，未展开的 ${quickPlayPath} 占位符也不会再被当成模组报错。',
+				},
+				{
+					'en-US':
+						'The character in the skin preview keeps a steady size when you flip between front and back, and the top-bar avatar updates right away after a skin change.',
+					'zh-CN': '切换正/背面时皮肤预览里的人物不再忽大忽小；换完皮肤后顶栏头像立即刷新。',
+				},
+				{
+					'en-US':
+						'Uploading a large cape PNG used to do nothing. Oversized images are handled now.',
+					'zh-CN': '上传较大的披风 PNG 之前点了没反应，现在可以正常处理。',
+				},
+				{
+					'en-US':
+						'Clicking a modpack name in recent projects opened a blank page. Those links are gone, and an unknown address now returns to the home page instead of leaving an empty window.',
+					'zh-CN':
+						'点「最近项目」里的整合包名会打开空白页；这些链接已去掉，未知地址现在会回到首页，而不是留一个空白窗口。',
+				},
+				{
+					'en-US':
+						'The Worlds page was missing its English text, and the resource pack and shader sync permissions were incomplete.',
+					'zh-CN': '世界页面缺少英文文案；资源包与光影同步的权限也不完整，均已补齐。',
+				},
+			],
+		},
+	},
+	{
 		id: 'launcher-2.2.4',
 		version: '2.2.4',
 		publishedAt: '2026-11-02',

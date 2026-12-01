@@ -67,7 +67,7 @@ jobs:
           release_args=(
             --draft
             --notes-file "$release_notes"
-            --title "Axolotl Launcher ${GITHUB_REF_NAME}"
+            --title "SITMC Launcher ${GITHUB_REF_NAME}"
           )
           if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
             release_args+=(--prerelease)
@@ -167,7 +167,7 @@ jobs:
           tauriScript: pnpm tauri
           args: ${{ matrix.args }}
           tagName: ${{ github.ref_name }}
-          releaseName: Axolotl Launcher ${{ github.ref_name }}
+          releaseName: SITMC Launcher ${{ github.ref_name }}
           releaseDraft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
           generateReleaseNotes: false
@@ -185,7 +185,7 @@ jobs:
         shell: pwsh
         run: |
           $version = "${{ github.ref_name }}" -replace '^v', ''
-          $appName = "Axolotl Launcher"
+          $appName = "SITMC Launcher"
           $outDir = "target/release/bundle/nsis"
           $buildDir = "target/portable-build"
           $publishDir = Join-Path $env:RUNNER_TEMP "windows-assets"
@@ -197,7 +197,7 @@ jobs:
             throw "Expected one modern installer, found $($modernInstallers.Count)"
           }
 
-          $modernName = "Axolotl_Launcher_${version}_x64_modern-setup.exe"
+          $modernName = "SITMC_Launcher_${version}_x64_modern-setup.exe"
           $modernPath = Join-Path $publishDir $modernName
           Copy-Item -Force $modernInstallers[0].FullName $modernPath
           gh release upload "${{ github.ref_name }}" $modernPath --clobber
@@ -218,7 +218,7 @@ jobs:
             throw "Expected one native NSIS installer, found $($nativeInstallers.Count)"
           }
 
-          $nativeName = "Axolotl_Launcher_${version}_x64_nsis-setup.exe"
+          $nativeName = "SITMC_Launcher_${version}_x64_nsis-setup.exe"
           $nativePath = Join-Path $publishDir $nativeName
           Copy-Item -Force $nativeInstallers[0].FullName $nativePath
           gh release upload "${{ github.ref_name }}" $nativePath --clobber
@@ -233,19 +233,16 @@ jobs:
           # Reuse the binary already built by tauri-action
           $appExe = "target/release/${appName}.exe"
           if (Test-Path $appExe) {
-            New-Item -ItemType Directory -Force -Path "$buildDir\Axolotl" | Out-Null
-            Copy-Item -Force $appExe "$buildDir\Axolotl\"
+            New-Item -ItemType Directory -Force -Path "$buildDir\SITMC" | Out-Null
+            Copy-Item -Force $appExe "$buildDir\SITMC\"
 
-            # Create empty .Axolotl folder to trigger portable mode
-            New-Item -ItemType Directory -Force -Path "$buildDir\Axolotl\.Axolotl" | Out-Null
-
-            # Create portable zip (for manual download)
-            $zipName = "Axolotl_Launcher_${version}_x64_portable.zip"
+            # Create a no-install zip (for manual download)
+            $zipName = "SITMC_Launcher_${version}_x64_no-install.zip"
             $zipPath = Join-Path $publishDir $zipName
-            Compress-Archive -Path "$buildDir\Axolotl" -DestinationPath $zipPath -Force
-            Write-Output "Created portable zip: $zipPath"
+            Compress-Archive -Path "$buildDir\SITMC" -DestinationPath $zipPath -Force
+            Write-Output "Created no-install zip: $zipPath"
 
-            # Upload portable zip (for manual download only)
+            # Upload no-install zip (for manual download only)
             gh release upload "${{ github.ref_name }}" "$zipPath" --clobber
           } else {
             throw "Binary not found at $appExe"
@@ -332,6 +329,11 @@ jobs:
           UPDATE_SERVER_WEBHOOK_SECRET: ${{ secrets.UPDATE_SERVER_WEBHOOK_SECRET }}
           UPDATE_SERVER_FORCE_UPDATE: 'false'
         run: |
+          if [[ -z "${UPDATE_SERVER_URL:-}" || -z "${UPDATE_SERVER_WEBHOOK_SECRET:-}" ]]; then
+            echo "Update Server secrets are not configured; skipping publication."
+            echo "Publish the release manually on the society update dashboard if needed."
+            exit 0
+          fi
           node scripts/axolotl/publish-update-server.mjs \
             release-check/update-server-catalog.json \
             release-check/release.json \
@@ -367,11 +369,11 @@ jobs:
         run: |
           set -euo pipefail
           if [[ -z "${CNB_TOKEN:-}" ]]; then
-            echo "CNB_TOKEN is not configured"
-            exit 1
+            echo "CNB_TOKEN is not configured; skipping the CNB mirror."
+            exit 0
           fi
 
-          cnb_url="${CNB_REPO_URL_HTTPS:-https://cnb.cool/axlmc/Axolotl.git}"
+          cnb_url="${CNB_REPO_URL_HTTPS:?CNB_REPO_URL_HTTPS must be set when the CNB mirror is enabled}"
           token_user="${CNB_TOKEN_USER_NAME:-cnb}"
           auth="$(printf '%s:%s' "$token_user" "$CNB_TOKEN" | base64 -w0)"
           git_cnb() {

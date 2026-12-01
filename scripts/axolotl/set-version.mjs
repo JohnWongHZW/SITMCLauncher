@@ -29,4 +29,4 @@ for (const cargoPath of ['apps/app/Cargo.toml', 'packages/app-lib/Cargo.toml']) 
 	fs.writeFileSync(cargoPath, updated)
 }
 
-console.log(`Configured Axolotl Launcher ${version}`)
+console.log(`Configured SITMC Launcher ${version}`)
