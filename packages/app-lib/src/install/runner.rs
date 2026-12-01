@@ -256,6 +256,74 @@ fn same_legacy_managed_pack(
         && edit.icon_path.is_none()
 }
 
+fn managed_pack_url(request: &InstallRequest) -> String {
+    match request {
+        InstallRequest::CreateModpackInstance {
+            location:
+                CreatePackLocation::FromFile {
+                    url: Some(url), ..
+                },
+            ..
+        } => url.clone(),
+        _ => String::new(),
+    }
+}
+
+fn superseded_managed_pack_error(revision: i64) -> crate::Error {
+    crate::ErrorKind::InputError(format!(
+        "This server pack was replaced by revision {revision}. Download the \
+         current version from the home page instead of retrying this older \
+         download"
+    ))
+    .into()
+}
+
+/// Rejects retrying a managed pack job that a newer revision already replaced.
+///
+/// The download history keeps failed rows until the player dismisses them, so
+/// an older revision stays retryable after the society manifest moved on.
+/// Running it again would install a second local instance for the same server
+/// slot, which is the duplicate `(1)` folder this launcher is meant to avoid.
+async fn ensure_managed_pack_revision_current(
+    job: &store::InstallJobRecord,
+    state: &State,
+) -> crate::Result<()> {
+    let Some(managed) = job.state.managed_pack.as_ref() else {
+        return Ok(());
+    };
+    if let Some(applied) =
+        crate::api::managed::managed_revision(&managed.server_instance_id)
+            .await?
+        && applied > managed.revision
+    {
+        return Err(superseded_managed_pack_error(applied));
+    }
+    let url = managed_pack_url(&job.state.request);
+    for candidate in
+        store::managed_pack_candidates(&managed.server_instance_id, &url, state)
+            .await?
+    {
+        if candidate.id == job.id {
+            continue;
+        }
+        let Some(other) = candidate.state.managed_pack.as_ref() else {
+            continue;
+        };
+        if other.revision <= managed.revision
+            || matches!(
+                candidate.status,
+                InstallJobStatus::Failed
+                    | InstallJobStatus::Interrupted
+                    | InstallJobStatus::Canceled
+            )
+        {
+            continue;
+        }
+        return Err(superseded_managed_pack_error(other.revision));
+    }
+    Ok(())
+}
+
 pub async fn import_instance(
     launcher_type: crate::api::pack::import::ImportLauncherType,
     base_path: PathBuf,
@@ -560,6 +628,8 @@ async fn retry_record(
         )
         .into());
     }
+
+    ensure_managed_pack_revision_current(&job, state).await?;
 
     if job.state.rollback_error.is_some() {
         recovery::apply_cleanup(&mut job.state, state).await?;

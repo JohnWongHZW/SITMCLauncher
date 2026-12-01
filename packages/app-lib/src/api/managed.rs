@@ -508,6 +508,27 @@ pub async fn managed_owner(
     )
 }
 
+/// Returns the revision a managed slot currently holds on disk.
+///
+/// `None` means the slot is unbound (never installed, or its instance was
+/// deleted), which is why a stale revision may still be retried then.
+#[tracing::instrument]
+pub async fn managed_revision(
+    server_instance_id: &str,
+) -> crate::Result<Option<i64>> {
+    let state = State::get().await?;
+
+    let row = sqlx::query_as::<_, (i64,)>(
+        "SELECT revision FROM managed_instances
+         WHERE server_instance_id = ? AND instance_id != '' LIMIT 1",
+    )
+    .bind(server_instance_id)
+    .fetch_optional(&state.pool)
+    .await?;
+
+    Ok(row.map(|(revision,)| revision))
+}
+
 /// Records that the local instance now holds the given applied revision.
 ///
 /// The required `target_revision` is owned by [`sync_manifest`], so a manifest

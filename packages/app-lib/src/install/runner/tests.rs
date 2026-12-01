@@ -1777,3 +1777,120 @@ fn upgrade_source_file(
         enabled,
     }
 }
+
+#[cfg(not(feature = "tauri"))]
+async fn store_managed_pack_job(
+    app_state: &crate::State,
+    server_instance_id: &str,
+    revision: i64,
+    status: InstallJobStatus,
+) -> Uuid {
+    let job_id = Uuid::new_v4();
+    let mut job = InstallJobState::new(InstallRequest::CreateModpackInstance {
+        location: CreatePackLocation::FromFile {
+            path: None,
+            url: Some(format!(
+                "https://example.invalid/{server_instance_id}-{revision}.mrpack"
+            )),
+            sha1: None,
+            size: None,
+            display: None,
+        },
+        post_install_edit: None,
+    });
+    job.managed_pack = Some(ManagedPackInstall {
+        server_instance_id: server_instance_id.to_string(),
+        revision,
+    });
+    store::insert(job_id, &job, status, app_state)
+        .await
+        .unwrap();
+    job_id
+}
+
+#[cfg(not(feature = "tauri"))]
+#[tokio::test]
+async fn retrying_a_superseded_managed_pack_revision_is_rejected() {
+    crate::event::EventState::init().await.unwrap();
+    let root = tempfile::tempdir().unwrap().keep();
+    let app_state =
+        crate::State::init_for_test(root.to_string_lossy().to_string())
+            .await
+            .unwrap();
+
+    let stale = store_managed_pack_job(
+        &app_state,
+        "retry-supersede-slot",
+        4,
+        InstallJobStatus::Failed,
+    )
+    .await;
+    let current = store_managed_pack_job(
+        &app_state,
+        "retry-supersede-slot",
+        5,
+        InstallJobStatus::Succeeded,
+    )
+    .await;
+
+    let stale_record = store::get_required(stale, &app_state).await.unwrap();
+    assert!(
+        ensure_managed_pack_revision_current(&stale_record, &app_state)
+            .await
+            .is_err()
+    );
+
+    let current_record =
+        store::get_required(current, &app_state).await.unwrap();
+    assert!(
+        ensure_managed_pack_revision_current(&current_record, &app_state)
+            .await
+            .is_ok()
+    );
+}
+
+#[cfg(not(feature = "tauri"))]
+#[tokio::test]
+async fn retrying_a_managed_pack_whose_slot_moved_on_is_rejected() {
+    crate::event::EventState::init().await.unwrap();
+    let root = tempfile::tempdir().unwrap().keep();
+    let app_state =
+        crate::State::init_for_test(root.to_string_lossy().to_string())
+            .await
+            .unwrap();
+
+    let job = store_managed_pack_job(
+        &app_state,
+        "installed-supersede-slot",
+        4,
+        InstallJobStatus::Failed,
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO managed_instances
+             (server_instance_id, instance_id, revision, target_revision,
+              name, updated)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(server_instance_id) DO UPDATE SET
+             instance_id = excluded.instance_id,
+             revision = excluded.revision,
+             target_revision = excluded.target_revision",
+    )
+    .bind("installed-supersede-slot")
+    .bind("local-instance")
+    .bind(7_i64)
+    .bind(7_i64)
+    .bind("SITMC pack")
+    .bind(0_i64)
+    .execute(&app_state.pool)
+    .await
+    .unwrap();
+
+    let record = store::get_required(job, &app_state).await.unwrap();
+    assert!(
+        ensure_managed_pack_revision_current(&record, &app_state)
+            .await
+            .is_err()
+    );
+}
+
