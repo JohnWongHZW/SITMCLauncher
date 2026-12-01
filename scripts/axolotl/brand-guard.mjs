@@ -3,7 +3,15 @@ import path from 'node:path'
 
 const roots = ['apps/app', 'apps/app-frontend', 'packages/app-lib']
 const ignoredNames = new Set(['LICENSE', 'COPYING.md'])
-const ignoredDirectories = new Set(['dist', 'build', 'node_modules', 'target', '.gradle', '.sqlx', 'bin'])
+const ignoredDirectories = new Set([
+	'dist',
+	'build',
+	'node_modules',
+	'target',
+	'.gradle',
+	'.sqlx',
+	'bin',
+])
 const forbiddenPatterns = [
 	['official product name', /Modrinth App/g],
 	['official API identity', /modrinth\/theseus/gi],
@@ -12,6 +20,10 @@ const forbiddenPatterns = [
 	[
 		'official telemetry',
 		/phc_9Iqi6lFs9sr5BSqh9RRNRSJ0mATS9PSgirDiX3iOYJ|posthog\.modrinth\.com|ingest\.us\.sentry\.io/gi,
+	],
+	[
+		'launcher usage reporting',
+		/plugin:telemetry|analytics\/minecraft-server-play|modrinth-download-meta/gi,
 	],
 	['advertising bridge', /plugin:ads|api::ads|Aditude/gi],
 	['official update feed', /launcher-files\.modrinth\.com\/updates\.json/gi],
@@ -47,29 +59,22 @@ for (const root of roots) {
 const tauriConfig = JSON.parse(await readFile('apps/app/tauri.conf.json', 'utf8'))
 const frontendConfig = await readFile('apps/app-frontend/src/config.ts', 'utf8')
 const requiredInvariants = [
-	['product name', tauriConfig.productName === 'Axolotl Launcher'],
-	['bundle identifier', tauriConfig.identifier === 'red.ghs.axolotl'],
+	['product name', tauriConfig.productName === 'SITMC Launcher'],
+	['bundle identifier', tauriConfig.identifier === 'club.sitmc.launcher'],
 	[
 		'deep-link scheme',
-		tauriConfig.plugins?.['deep-link']?.desktop?.schemes?.includes('axolotl') === true,
+		tauriConfig.plugins?.['deep-link']?.desktop?.schemes?.includes('sitmc') === true,
 	],
-	[
-		'User-Agent format',
-		frontendConfig.includes('garbage-human-studio/axolotl/${version} (${os})'),
-	],
-	[
-		'private Modrinth services disabled',
-		frontendConfig.includes('privateModrinthServices: false'),
-	],
-	['GHS telemetry disabled', frontendConfig.includes('ghsTelemetry: false')],
+	['User-Agent format', frontendConfig.includes('sitmc-launcher/${version} (${os})')],
+	['private Modrinth services disabled', frontendConfig.includes('privateModrinthServices: false')],
 ]
 for (const [label, valid] of requiredInvariants) {
 	if (!valid) failures.push(`configuration: missing ${label}`)
 }
 
 if (failures.length > 0) {
-	console.error(`Axolotl brand guard failed:\n${failures.join('\n')}`)
+	console.error(`SITMC brand guard failed:\n${failures.join('\n')}`)
 	process.exit(1)
 }
 
-console.log('Axolotl brand guard passed.')
+console.log('SITMC brand guard passed.')

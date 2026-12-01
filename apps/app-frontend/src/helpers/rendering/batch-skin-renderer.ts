@@ -124,10 +124,10 @@ export async function generatePlayerHeadBlob(skinUrl: string): Promise<Blob> {
 	})
 }
 
-export async function generateHeadRender(skin: Skin): Promise<string> {
+export async function generateHeadRender(skin: Skin, forceRefresh = false): Promise<string> {
 	const headKey = getHeadRenderKey(skin.texture_key)
 
-	if (headBlobUrlMap.has(headKey)) {
+	if (!forceRefresh && headBlobUrlMap.has(headKey)) {
 		if (DEBUG_MODE) {
 			const url = headBlobUrlMap.get(headKey)!
 			URL.revokeObjectURL(url)
@@ -137,10 +137,12 @@ export async function generateHeadRender(skin: Skin): Promise<string> {
 		}
 	}
 
-	const pendingRender = headRenderPromises.get(headKey)
-	if (pendingRender) return await pendingRender
+	if (!forceRefresh) {
+		const pendingRender = headRenderPromises.get(headKey)
+		if (pendingRender) return await pendingRender
+	}
 
-	const renderPromise = loadHeadRender(skin, headKey)
+	const renderPromise = loadHeadRender(skin, headKey, forceRefresh)
 	headRenderPromises.set(headKey, renderPromise)
 
 	try {
@@ -152,8 +154,12 @@ export async function generateHeadRender(skin: Skin): Promise<string> {
 	}
 }
 
-async function loadHeadRender(skin: Skin, headKey: string): Promise<string> {
-	if (!DEBUG_MODE) {
+async function loadHeadRender(
+	skin: Skin,
+	headKey: string,
+	forceRefresh = false,
+): Promise<string> {
+	if (!DEBUG_MODE && !forceRefresh) {
 		try {
 			const cachedHeadUrl = await headStorage.retrieve(headKey)
 			if (cachedHeadUrl) {
@@ -180,6 +186,9 @@ async function loadHeadRender(skin: Skin, headKey: string): Promise<string> {
 	return headUrl
 }
 
-export async function getPlayerHeadUrl(skin: Skin): Promise<string> {
-	return await generateHeadRender(skin)
+export async function getPlayerHeadUrl(
+	skin: Skin,
+	options?: { forceRefresh?: boolean },
+): Promise<string> {
+	return await generateHeadRender(skin, options?.forceRefresh ?? false)
 }

@@ -83,13 +83,16 @@ impl DirectoryInfo {
     /// rename moved that directory, but the `custom_dir` setting still holds the
     /// old absolute path, and honouring it would recreate the old folder and put
     /// new instances and caches there — split from the data that was just moved.
-    fn remap_legacy_config_dir(config_dir: &str, settings_dir: &Path) -> PathBuf {
+    fn remap_legacy_config_dir(
+        config_dir: &str,
+        settings_dir: &Path,
+    ) -> PathBuf {
         let path = PathBuf::from(config_dir);
         let Some(data_root) = dirs::data_dir() else {
             return path;
         };
-        let legacy_root = data_root
-            .join(crate::brand::LEGACY_BUNDLE_IDENTIFIER);
+        let legacy_root =
+            data_root.join(crate::brand::LEGACY_BUNDLE_IDENTIFIER);
         let Ok(rest) = path.strip_prefix(&legacy_root) else {
             return path;
         };

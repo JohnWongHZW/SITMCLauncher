@@ -18,7 +18,6 @@ import { computed, ref, watch } from 'vue'
 import { useHomeDashboardRuntime } from '@/components/home/home-dashboard-runtime'
 import InstanceIcon from '@/components/ui/InstanceIcon.vue'
 import { useMinecraftLaunchError } from '@/composables/useMinecraftLaunchError'
-import { trackEvent } from '@/helpers/analytics'
 import {
 	type DailyPlaytime,
 	type DailyPlaytimeEntry,
@@ -27,6 +26,7 @@ import {
 	kill,
 	run,
 } from '@/helpers/instance'
+import { useInstanceLaunchState } from '@/helpers/instance-launch-state'
 import type { GameInstance } from '@/helpers/types'
 import { handleSevereError } from '@/store/error'
 
@@ -50,6 +50,7 @@ const { handleError } = injectNotificationManager()
 const { formatMessage } = useVIntl()
 const handleMinecraftLaunchError = useMinecraftLaunchError()
 const { instanceRevision, runningInstanceIds } = useHomeDashboardRuntime()
+const launchState = useInstanceLaunchState()
 const formatPeriod = useFormatDateTime({ month: 'long', year: 'numeric' })
 const formatWeekday = useFormatDateTime({ weekday: 'narrow' })
 const formatDetailDate = useFormatDateTime({ month: 'long', day: 'numeric' })
@@ -200,11 +201,6 @@ function selectDay(dateKey: string) {
 async function playInstance(instance: GameInstance) {
 	try {
 		await run(instance.id)
-		trackEvent('InstanceStart', {
-			loader: instance.loader,
-			game_version: instance.game_version,
-			source: 'HomeCalendar',
-		})
 	} catch (error) {
 		const handled = await handleMinecraftLaunchError(error, {
 			instance_id: instance.id,
@@ -216,11 +212,6 @@ async function playInstance(instance: GameInstance) {
 
 async function stopInstance(instance: GameInstance) {
 	await kill(instance.id).catch(handleError)
-	trackEvent('InstanceStop', {
-		loader: instance.loader,
-		game_version: instance.game_version,
-		source: 'HomeCalendar',
-	})
 }
 
 watch(() => anchor.value.getTime(), refreshPlaytime, { immediate: true })
@@ -357,6 +348,9 @@ watch(instanceRevision, async () => {
 						<ButtonStyled v-else circular size="small" type="transparent">
 							<button
 								v-tooltip="formatMessage(messages.playInstance)"
+								:disabled="
+									launchState.isStarting(row.instance.id) || launchState.isRunning(row.instance.id)
+								"
 								class="!text-brand opacity-60 transition-opacity group-hover:opacity-100"
 								@click="playInstance(row.instance)"
 							>

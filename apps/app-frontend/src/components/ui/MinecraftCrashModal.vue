@@ -23,7 +23,7 @@ import {
 import type { MinecraftLaunchErrorPayload } from '@/composables/useMinecraftLaunchError'
 import { getAIState } from '@/helpers/ai'
 import { logshare_ai_listener, process_listener } from '@/helpers/events.js'
-import { get as getInstance } from '@/helpers/instance'
+import { get as getInstance, run as runInstance } from '@/helpers/instance'
 import {
 	get_crash_analysis_ai_settings,
 	get_log_share_settings,
@@ -40,6 +40,7 @@ interface CrashModalPayload extends MinecraftLaunchErrorPayload {
 	summary?: string
 	body?: string
 	hint?: string
+	severity?: 'critical' | 'warning'
 }
 
 interface ProcessEvent {
@@ -105,6 +106,7 @@ const aiOutput = ref('')
 const aiLoading = ref(false)
 const aiStatus = ref('')
 const aiQueued = ref(false)
+const relaunching = ref(false)
 
 const messages = defineMessages({
 	title: {
@@ -268,6 +270,40 @@ const messages = defineMessages({
 		defaultMessage:
 			'Free space on the drive containing this instance, then launch Minecraft again.',
 	},
+	shutdownWatchdogModalTitle: {
+		id: 'app.minecraft-crash.diagnosis.shutdown-watchdog.modal-title',
+		defaultMessage: '{instanceName} took too long to close',
+	},
+	shutdownWatchdogTitle: {
+		id: 'app.minecraft-crash.diagnosis.shutdown-watchdog.title',
+		defaultMessage: 'Minecraft timed out while closing',
+	},
+	shutdownWatchdogAction: {
+		id: 'app.minecraft-crash.diagnosis.shutdown-watchdog.action',
+		defaultMessage:
+			'The game closed, but a background mod thread kept Java running for over 15 seconds (often seen after pressing Alt+F4). Your world or session ended normally; you can safely dismiss this notice.',
+	},
+	shutdownWatchdogBlockingThread: {
+		id: 'app.minecraft-crash.diagnosis.shutdown-watchdog.blocking-thread',
+		defaultMessage: 'Background thread that did not stop in time: {thread}',
+	},
+	jcefNativeCrashTitle: {
+		id: 'app.minecraft-crash.diagnosis.jcef-native-crash.title',
+		defaultMessage: 'Embedded browser component (JCEF) crashed',
+	},
+	jcefNativeCrashAction: {
+		id: 'app.minecraft-crash.diagnosis.jcef-native-crash.action',
+		defaultMessage:
+			'A mod using the embedded Chromium browser (such as Rinku) encountered a native crash while starting or joining the server. This is often a one-time cold-start race—try launching again first.',
+	},
+	relaunch: {
+		id: 'app.minecraft-crash.relaunch',
+		defaultMessage: 'Launch again',
+	},
+	relaunching: {
+		id: 'app.minecraft-crash.relaunching',
+		defaultMessage: 'Launching...',
+	},
 	fileInUseTitle: {
 		id: 'app.minecraft-crash.diagnosis.file-in-use.title',
 		defaultMessage: 'Possible issue: another process is using a required file',
@@ -374,6 +410,8 @@ const messages = defineMessages({
 })
 
 const diagnosisMessages = {
+	client_shutdown_watchdog: [messages.shutdownWatchdogTitle, messages.shutdownWatchdogAction],
+	jcef_native_crash: [messages.jcefNativeCrashTitle, messages.jcefNativeCrashAction],
 	jvm_arguments: [messages.jvmArgumentsTitle, messages.jvmArgumentsAction],
 	java_too_new: [messages.javaTooNewTitle, messages.javaTooNewAction],
 	java_incompatible: [messages.javaIncompatibleTitle, messages.javaIncompatibleAction],
@@ -397,7 +435,16 @@ const title = computed(
 const summary = computed(() => payload.value.summary || formatMessage(messages.summary))
 const body = computed(() => payload.value.body || formatMessage(messages.body))
 const hint = computed(() => payload.value.hint || formatMessage(messages.supportHint))
-const showSupportHint = computed(() => hint.value !== formatMessage(messages.supportHint))
+const showSupportHint = computed(
+	() => payload.value.severity !== 'warning' && hint.value !== formatMessage(messages.supportHint),
+)
+const modalFade = computed(() => (payload.value.severity === 'warning' ? 'warning' : 'danger'))
+const admonitionType = computed(() =>
+	payload.value.severity === 'warning' ? 'warning' : 'critical',
+)
+const canRelaunch = computed(() =>
+	Boolean(payload.value.instance_id && payload.value.instance_id !== 'preview'),
+)
 
 const renderedAiOutput = computed(() => renderHighlightedString(aiOutput.value))
 const renderedLogShareSummary = computed(() => renderHighlightedString(logShareSummary.value))
@@ -420,15 +467,29 @@ function applyAnalysis(
 	const resolvedTitleMessage = finding ? titleMessage : messages.modChangesTitle
 	const resolvedActionMessage = finding ? actionMessage : messages.modChangesAction
 	const evidence = finding?.evidence[0]
+	const isShutdownWatchdog = finding?.id === 'client_shutdown_watchdog'
+	const blockingThreadEvidence = isShutdownWatchdog
+		? finding?.evidence.find((item) => item.text.startsWith('Blocking thread: '))
+		: undefined
+	const blockingThread = blockingThreadEvidence?.text.slice('Blocking thread: '.length)
+	const instanceName = modalPayload.instance_name || 'Minecraft'
 	return {
 		...modalPayload,
+		...(isShutdownWatchdog
+			? {
+					title: formatMessage(messages.shutdownWatchdogModalTitle, { instanceName }),
+					severity: 'warning' as const,
+				}
+			: {}),
 		summary: formatMessage(resolvedTitleMessage),
 		body: formatMessage(resolvedActionMessage),
-		hint: evidence
-			? formatMessage(messages.evidence, {
-					evidence: `${evidence.filename}:${evidence.line} - ${evidence.text}`,
-				})
-			: modalPayload.hint,
+		hint: blockingThread
+			? formatMessage(messages.shutdownWatchdogBlockingThread, { thread: blockingThread })
+			: evidence
+				? formatMessage(messages.evidence, {
+						evidence: `${evidence.filename}:${evidence.line} - ${evidence.text}`,
+					})
+				: modalPayload.hint,
 	}
 }
 
@@ -451,8 +512,34 @@ function show(modalPayload: CrashModalPayload, isPreview = false): boolean {
 	aiLoading.value = false
 	aiStatus.value = ''
 	aiQueued.value = false
+	relaunching.value = false
 	modal.value?.show()
+	void refreshAIAvailability()
 	return true
+}
+
+async function relaunchInstance(): Promise<void> {
+	const instanceId = payload.value.instance_id
+	if (!instanceId || instanceId === 'preview' || relaunching.value) return
+	relaunching.value = true
+	modal.value?.hide()
+	try {
+		await runInstance(instanceId)
+	} catch (error) {
+		const handled = await handleLaunchError(error, {
+			instance_id: instanceId,
+			instance_name: payload.value.instance_name || 'Minecraft',
+		})
+		if (!handled) {
+			addNotification({
+				title: formatMessage(messages.launchFailedSummary),
+				text: launchErrorText(error),
+				type: 'error',
+			})
+		}
+	} finally {
+		relaunching.value = false
+	}
 }
 
 function openModChanges(): void {
@@ -917,7 +1004,6 @@ async function handleProcessEvent(event: ProcessEvent): Promise<void> {
 
 onMounted(async () => {
 	mounted = true
-	void refreshAIAvailability()
 	const unlisten = await process_listener((event: ProcessEvent) => void handleProcessEvent(event))
 	if (!mounted) {
 		unlisten()
@@ -945,9 +1031,9 @@ defineExpose({
 </script>
 
 <template>
-	<NewModal ref="modal" :header="title" fade="danger" max-width="560px">
+	<NewModal ref="modal" :header="title" :fade="modalFade" max-width="560px">
 		<div class="flex flex-col gap-4">
-			<Admonition type="critical" :header="summary">
+			<Admonition :type="admonitionType" :header="summary">
 				{{ body }}
 			</Admonition>
 			<p class="m-0 text-secondary">
@@ -1025,6 +1111,13 @@ defineExpose({
 				<ButtonStyled v-if="modChangesAvailable" type="outlined">
 					<button @click="openModChanges">
 						{{ formatMessage(messages.viewModChanges) }}
+					</button>
+				</ButtonStyled>
+				<ButtonStyled v-if="canRelaunch" color="green">
+					<button :disabled="relaunching" @click="relaunchInstance">
+						{{
+							relaunching ? formatMessage(messages.relaunching) : formatMessage(messages.relaunch)
+						}}
 					</button>
 				</ButtonStyled>
 			</div>

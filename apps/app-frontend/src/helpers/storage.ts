@@ -18,12 +18,35 @@ export interface StorageOpenResult {
 	failed: { path: string; reason: string }[]
 }
 
+export interface ReclaimableStorageSummary {
+	totalBytes: number
+	fileCount: number
+	serverPackBytes: number
+	serverPackFiles: number
+	strayFileCount: number
+	affectedInstances: number
+}
+
+export interface StorageCleanupResult {
+	freedBytes: number
+	deletedFiles: number
+	skippedRunningInstances: number
+}
+
 export function startStorageScan(force: boolean): Promise<void> {
 	return invoke('plugin:storage|storage_scan_start', { force })
 }
 
 export function openStoragePaths(paths: StoragePath[]): Promise<StorageOpenResult> {
 	return invoke('plugin:storage|storage_open_paths', { paths })
+}
+
+export function scanReclaimableStorage(): Promise<ReclaimableStorageSummary> {
+	return invoke('plugin:storage|storage_scan_reclaimable')
+}
+
+export function cleanupReclaimableStorage(): Promise<StorageCleanupResult> {
+	return invoke('plugin:storage|storage_cleanup_reclaimable')
 }
 
 export function listenStorageScan(handler: (event: StorageScanEvent) => void): Promise<UnlistenFn> {

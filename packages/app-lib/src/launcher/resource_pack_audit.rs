@@ -54,7 +54,10 @@ pub async fn audit_instance_resource_packs(
     let mut candidates = Vec::new();
     while let Some(entry) = read_dir.next_entry().await? {
         let path = entry.path();
-        if path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("zip")) {
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+        {
             candidates.push(path);
         }
     }
@@ -67,16 +70,15 @@ pub async fn audit_instance_resource_packs(
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.to_string_lossy().into_owned());
         let path_for_task = path.clone();
-        let inspection = tokio::task::spawn_blocking(move || {
-            inspect_pack(&path_for_task)
-        })
-        .await
-        .map_err(|error| {
-            crate::ErrorKind::LauncherError(format!(
-                "Resource pack audit task failed: {error}"
-            ))
-            .as_error()
-        })?;
+        let inspection =
+            tokio::task::spawn_blocking(move || inspect_pack(&path_for_task))
+                .await
+                .map_err(|error| {
+                    crate::ErrorKind::LauncherError(format!(
+                        "Resource pack audit task failed: {error}"
+                    ))
+                    .as_error()
+                })?;
 
         if let Err(reason) = inspection {
             audit.broken.push(BrokenResourcePack {
@@ -107,9 +109,7 @@ pub async fn quarantine_broken_packs(
 ) -> crate::Result<Vec<String>> {
     let mut quarantined = Vec::new();
     for pack in &audit.broken {
-        let target = audit
-            .packs_dir
-            .join(format!("{}.broken", pack.name));
+        let target = audit.packs_dir.join(format!("{}.broken", pack.name));
         // A previous run may have left its own quarantined copy behind.
         match tokio::fs::remove_file(&target).await {
             Ok(()) => {}
@@ -138,25 +138,24 @@ pub async fn quarantine_broken_packs(
 }
 
 fn inspect_pack(path: &Path) -> Result<(), InspectionFailure> {
-    let file = std::fs::File::open(path).map_err(|error| InspectionFailure {
-        message: format!("could not be opened: {error}"),
-        texture: None,
-    })?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|error| {
-        InspectionFailure {
+    let file =
+        std::fs::File::open(path).map_err(|error| InspectionFailure {
+            message: format!("could not be opened: {error}"),
+            texture: None,
+        })?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|error| InspectionFailure {
             message: format!("is not a readable zip archive: {error}"),
             texture: None,
-        }
-    })?;
+        })?;
 
     let mut has_metadata = false;
     for index in 0..archive.len() {
-        let mut entry = archive.by_index(index).map_err(|error| {
-            InspectionFailure {
+        let mut entry =
+            archive.by_index(index).map_err(|error| InspectionFailure {
                 message: format!("could not be read: {error}"),
                 texture: None,
-            }
-        })?;
+            })?;
         if entry.is_dir() {
             continue;
         }
@@ -190,7 +189,8 @@ fn inspect_pack(path: &Path) -> Result<(), InspectionFailure> {
         }
         if read < header.len() || header != PNG_SIGNATURE {
             return Err(InspectionFailure {
-                message: "contains a texture that is not a valid PNG".to_string(),
+                message: "contains a texture that is not a valid PNG"
+                    .to_string(),
                 texture: Some(entry_name),
             });
         }
@@ -209,7 +209,8 @@ fn inspect_pack(path: &Path) -> Result<(), InspectionFailure> {
 
     if !has_metadata {
         return Err(InspectionFailure {
-            message: "has no pack.mcmeta, so the game cannot load it".to_string(),
+            message: "has no pack.mcmeta, so the game cannot load it"
+                .to_string(),
             texture: None,
         });
     }

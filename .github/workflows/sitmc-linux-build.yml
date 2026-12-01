@@ -40,8 +40,6 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          submodules: recursive
 
       - uses: pnpm/action-setup@008330803749db0355799c700092d9a85fd074e9 # v6.0.9
 
@@ -70,11 +68,6 @@ jobs:
             libgtk-3-dev
 
       - run: pnpm install --frozen-lockfile
-
-      # The skin editor ships Blockbench, which the frontend build copies in.
-      - name: Install Blockbench skin editor dependencies
-        run: npm ci
-        working-directory: third-party/blockbench
 
       - name: Build signed packages
         if: ${{ inputs.sign }}

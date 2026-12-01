@@ -5,7 +5,7 @@ use crate::event::{LogEvent, LogPayload};
 use crate::util::io::IOError;
 use crate::util::rpc::RpcServer;
 use chrono::{DateTime, Duration, NaiveDateTime, TimeZone, Utc};
-use dashmap::DashMap;
+use dashmap::{DashMap, DashSet};
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use serde::Deserialize;
@@ -21,7 +21,7 @@ use std::time::Instant;
 #[cfg(feature = "tauri")]
 use tauri::Emitter;
 use tempfile::TempDir;
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, Command};
 use uuid::Uuid;
 
@@ -30,9 +30,12 @@ const LOG_BUFFER_CAPACITY: usize = 10_000;
 const LOG_BUFFER_BYTE_CAPACITY: usize = 4 * 1024 * 1024;
 const MAX_LIVE_LOG_LINE_BYTES: usize = 64 * 1024;
 const MAX_PERSISTED_LOG_LINE_BYTES: usize = 256 * 1024;
-const LOG_TRUNCATION_MARKER: &str = " … [log output truncated by Axolotl] … ";
+const LOG_TRUNCATION_MARKER: &str =
+    " … [log output truncated by SITMC Launcher] … ";
 const PROCESS_INITIALIZATION_TIMEOUT: std::time::Duration =
     std::time::Duration::from_secs(15);
+const OUTPUT_DRAIN_TIMEOUT: std::time::Duration =
+    std::time::Duration::from_secs(3);
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct CrashReportSnapshot {
@@ -240,6 +243,18 @@ pub fn remove_log_buffer(instance_id: &str) {
 
 pub struct ProcessManager {
     processes: DashMap<Uuid, Process>,
+    preparing: DashSet<String>,
+}
+
+pub(crate) struct InstanceLaunchGuard<'a> {
+    preparing: &'a DashSet<String>,
+    instance_id: &'a str,
+}
+
+impl Drop for InstanceLaunchGuard<'_> {
+    fn drop(&mut self) {
+        self.preparing.remove(self.instance_id);
+    }
 }
 
 impl Default for ProcessManager {
@@ -252,7 +267,32 @@ impl ProcessManager {
     pub fn new() -> Self {
         Self {
             processes: DashMap::new(),
+            preparing: DashSet::new(),
         }
+    }
+
+    pub(crate) fn begin_instance_launch<'a>(
+        &'a self,
+        instance_id: &'a str,
+    ) -> crate::Result<InstanceLaunchGuard<'a>> {
+        if !self.preparing.insert(instance_id.to_owned()) {
+            return Err(crate::ErrorKind::LauncherError(format!(
+                "Instance {instance_id} is already preparing to launch"
+            ))
+            .as_error());
+        }
+
+        let guard = InstanceLaunchGuard {
+            preparing: &self.preparing,
+            instance_id,
+        };
+        if self.has_instance_process(instance_id) {
+            return Err(crate::ErrorKind::LauncherError(format!(
+                "Instance {instance_id} is already running"
+            ))
+            .as_error());
+        }
+        Ok(guard)
     }
 
     pub fn has_instance_process(&self, instance_id: &str) -> bool {
@@ -281,34 +321,6 @@ impl ProcessManager {
             &RpcServer,
         ) -> crate::Result<()>,
     ) -> crate::Result<ProcessMetadata> {
-        mc_command.stdout(std::process::Stdio::piped());
-        mc_command.stderr(std::process::Stdio::piped());
-        mc_command.stdin(std::process::Stdio::piped());
-
-        let mut mc_proc = mc_command.spawn().map_err(IOError::from)?;
-
-        let stdout = mc_proc.stdout.take();
-        let stderr = mc_proc.stderr.take();
-
-        let mut process = Process {
-            metadata: ProcessMetadata {
-                uuid: Uuid::new_v4(),
-                pid: mc_proc.id().unwrap_or_default(),
-                maximize_window,
-                start_time: Utc::now(),
-                instance_id: instance_id.to_string(),
-                instance_path: instance_path.to_string(),
-                instance_name: instance_name.to_string(),
-            },
-            child: mc_proc,
-            manually_killed: false,
-            output_tasks: Vec::new(),
-            rpc_server,
-            _main_class_keep_alive: main_class_keep_alive,
-        };
-
-        let metadata = process.metadata.clone();
-
         if !logs_folder.exists() {
             tokio::fs::create_dir_all(&logs_folder)
                 .await
@@ -339,6 +351,50 @@ impl ProcessManager {
                 .map_err(|e| IOError::with_path(e, &log_path))?;
             writeln!(log_file).map_err(|e| IOError::with_path(e, &log_path))?;
         }
+
+        let crash_reports_before = match crate::State::get().await {
+            Ok(state) => Some(
+                snapshot_crash_reports(
+                    &state.directories.game_crash_reports_dir(&game_dir),
+                )
+                .await,
+            ),
+            Err(error) => {
+                tracing::warn!(
+                    "Failed to snapshot crash reports before launch: {error}"
+                );
+                None
+            }
+        };
+
+        mc_command.stdout(std::process::Stdio::piped());
+        mc_command.stderr(std::process::Stdio::piped());
+        mc_command.stdin(std::process::Stdio::piped());
+
+        let mut mc_proc = mc_command.spawn().map_err(IOError::from)?;
+
+        let stdout = mc_proc.stdout.take();
+        let stderr = mc_proc.stderr.take();
+
+        let mut process = Process {
+            metadata: ProcessMetadata {
+                uuid: Uuid::new_v4(),
+                pid: mc_proc.id().unwrap_or_default(),
+                maximize_window,
+                start_time: Utc::now(),
+                instance_id: instance_id.to_string(),
+                instance_path: instance_path.to_string(),
+                instance_name: instance_name.to_string(),
+            },
+            child: mc_proc,
+            initializing: true,
+            manually_killed: false,
+            output_tasks: Vec::new(),
+            rpc_server,
+            _main_class_keep_alive: main_class_keep_alive,
+        };
+
+        let metadata = process.metadata.clone();
 
         if let Some(stdout) = stdout {
             let log_path_clone = log_path.clone();
@@ -394,9 +450,20 @@ impl ProcessManager {
                 result = &mut initialization => result,
                 exit_status = process.child.wait() => {
                     let exit_status = exit_status.map_err(IOError::from)?;
-                    for output_task in process.output_tasks.drain(..) {
-                        if let Err(error) = output_task.await {
-                            tracing::warn!(%error, "Minecraft output task failed");
+                    for mut output_task in process.output_tasks.drain(..) {
+                        match tokio::time::timeout(
+                            OUTPUT_DRAIN_TIMEOUT,
+                            &mut output_task,
+                        )
+                        .await
+                        {
+                            Ok(Ok(())) => {}
+                            Ok(Err(error)) => {
+                                tracing::warn!(%error, "Minecraft output task failed");
+                            }
+                            Err(_) => {
+                                output_task.abort();
+                            }
                         }
                     }
                     let _ = Process::append_to_log_file(
@@ -427,22 +494,23 @@ impl ProcessManager {
             return Err(error);
         }
 
-        let crash_reports_before = match crate::State::get().await {
-            Ok(state) => Some(
-                snapshot_crash_reports(
-                    &state.directories.game_crash_reports_dir(&game_dir),
-                )
-                .await,
-            ),
-            Err(error) => {
-                tracing::warn!(
-                    "Failed to snapshot crash reports before launch: {error}"
-                );
-                None
-            }
-        };
-
+        process.initializing = false;
         self.processes.insert(process.metadata.uuid, process);
+
+        if let Err(error) = emit_process(
+            instance_id,
+            metadata.uuid,
+            metadata.pid,
+            metadata.maximize_window,
+            Some(launch_preparation_timeout),
+            ProcessPayloadType::Launched,
+            "Launched Minecraft",
+            None,
+        )
+        .await
+        {
+            tracing::warn!(%error, "Failed to emit Minecraft launch event");
+        }
 
         tokio::spawn(Process::sequential_process_manager(
             instance_id.to_string(),
@@ -455,18 +523,6 @@ impl ProcessManager {
             metadata.maximize_window,
             crash_reports_before,
         ));
-
-        emit_process(
-            instance_id,
-            metadata.uuid,
-            metadata.pid,
-            metadata.maximize_window,
-            Some(launch_preparation_timeout),
-            ProcessPayloadType::Launched,
-            "Launched Minecraft",
-            None,
-        )
-        .await?;
 
         Ok(metadata)
     }
@@ -498,8 +554,8 @@ impl ProcessManager {
     }
 
     pub async fn wait_for(&self, id: Uuid) -> crate::Result<()> {
-        if let Some(mut process) = self.processes.get_mut(&id) {
-            process.child.wait().await?;
+        while matches!(self.try_wait(id)?, Some(None)) {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
         Ok(())
     }
@@ -507,13 +563,13 @@ impl ProcessManager {
     pub async fn kill(&self, id: Uuid) -> crate::Result<()> {
         if let Some(mut process) = self.processes.get_mut(&id) {
             process.manually_killed = true;
-            if let Err(error) = process.child.kill().await {
+            if let Err(error) = process.child.start_kill() {
                 process.manually_killed = false;
                 return Err(error.into());
             }
         }
 
-        Ok(())
+        self.wait_for(id).await
     }
 
     fn remove(&self, id: Uuid) -> Option<Process> {
@@ -542,10 +598,19 @@ pub struct ProcessMetadata {
 struct Process {
     metadata: ProcessMetadata,
     child: Child,
+    initializing: bool,
     manually_killed: bool,
     output_tasks: Vec<tokio::task::JoinHandle<()>>,
     _main_class_keep_alive: TempDir,
     rpc_server: RpcServer,
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        if self.initializing {
+            let _ = self.child.start_kill();
+        }
+    }
 }
 
 #[derive(Debug, Default, Serialize, Clone)]
@@ -613,8 +678,8 @@ impl Process {
     async fn process_output<R>(
         instance_id: &str,
         _instance_path: &str,
-        instance_name: &str,
-        process_id: &str,
+        _instance_name: &str,
+        _process_id: &str,
         reader: R,
         log_path: impl AsRef<Path>,
         xml_logging: bool,
@@ -622,10 +687,45 @@ impl Process {
         R: tokio::io::AsyncRead + Unpin,
     {
         let mut buf_reader = BufReader::new(reader);
+        // Keep a single append-mode handle open for the lifetime of this stream
+        // instead of opening/closing the file synchronously on every log line
+        // (which stalls Tokio workers and triggers Windows AV rescans under
+        // heavy resource-pack/mod log output).
+        let mut log_file = tokio::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(log_path.as_ref())
+            .await
+            .ok();
+
+        async fn write_log(
+            log_file: &mut Option<tokio::fs::File>,
+            log_path: &Path,
+            text: &str,
+        ) -> std::io::Result<()> {
+            if log_file.is_none() {
+                *log_file = Some(
+                    tokio::fs::OpenOptions::new()
+                        .append(true)
+                        .create(true)
+                        .open(log_path)
+                        .await?,
+                );
+            }
+            if let Some(file) = log_file.as_mut()
+                && let Err(error) = file.write_all(text.as_bytes()).await
+            {
+                *log_file = None;
+                return Err(error);
+            }
+            Ok(())
+        }
 
         if xml_logging {
             let mut reader = Reader::from_reader(buf_reader);
             reader.config_mut().enable_all_checks(false);
+            // Mods may print plain text with ampersands between Log4j events.
+            reader.config_mut().allow_dangling_amp = true;
 
             let mut buf = Vec::new();
             let mut current_event = Log4jEvent::default();
@@ -715,10 +815,13 @@ impl Process {
                                 if let Some(formatted_log) =
                                     Self::format_log4j_entry(&current_event)
                                 {
-                                    if let Err(e) = Process::append_to_log_file(
-                                        &log_path,
+                                    if let Err(e) = write_log(
+                                        &mut log_file,
+                                        log_path.as_ref(),
                                         &formatted_log,
-                                    ) {
+                                    )
+                                    .await
+                                    {
                                         tracing::error!(
                                             "Failed to write to log file: {}",
                                             e
@@ -727,10 +830,12 @@ impl Process {
 
                                     if let Some(ref throwable) =
                                         current_event.throwable
-                                        && let Err(e) =
-                                            Process::append_to_log_file(
-                                                &log_path, throwable,
-                                            )
+                                        && let Err(e) = write_log(
+                                            &mut log_file,
+                                            log_path.as_ref(),
+                                            throwable,
+                                        )
+                                        .await
                                     {
                                         tracing::error!(
                                             "Failed to write throwable to log file: {}",
@@ -752,11 +857,12 @@ impl Process {
                                 {
                                     if let Some(formatted_log) =
                                         Self::format_log4j_entry(&current_event)
-                                        && let Err(e) =
-                                            Process::append_to_log_file(
-                                                &log_path,
-                                                &formatted_log,
-                                            )
+                                        && let Err(e) = write_log(
+                                            &mut log_file,
+                                            log_path.as_ref(),
+                                            &formatted_log,
+                                        )
+                                        .await
                                     {
                                         tracing::error!(
                                             "Failed to write to log file: {}",
@@ -774,13 +880,6 @@ impl Process {
                                             .as_deref()
                                             .unwrap_or("")
                                             .trim();
-                                        crate::api::multiplayer::observe_minecraft_log(
-                                        instance_id,
-                                        instance_name,
-                                        process_id,
-                                        message,
-                                    )
-                                    .await;
                                         if let Err(e) = Self::maybe_handle_server_join_logging(
 											instance_id,
 											&timestamp,
@@ -812,10 +911,13 @@ impl Process {
                             && !e.inplace_trim_start()
                             && let Ok(text) = e.xml_content()
                         {
-                            if let Err(e) = Process::append_to_log_file(
-                                &log_path,
+                            if let Err(e) = write_log(
+                                &mut log_file,
+                                log_path.as_ref(),
                                 &format!("{text}\n"),
-                            ) {
+                            )
+                            .await
+                            {
                                 tracing::error!(
                                     "Failed to write to log file: {}",
                                     e
@@ -844,17 +946,12 @@ impl Process {
                 Self::read_bounded_output_line(&mut buf_reader).await
             {
                 if !line.is_empty() {
-                    if let Err(e) = Self::append_to_log_file(&log_path, &line) {
+                    if let Err(e) =
+                        write_log(&mut log_file, log_path.as_ref(), &line).await
+                    {
                         tracing::warn!("Failed to write to log file: {}", e);
                     }
                     Self::emit_legacy_log(instance_id, line.trim_ascii_end());
-                    crate::api::multiplayer::observe_minecraft_log(
-                        instance_id,
-                        instance_name,
-                        process_id,
-                        line.trim_ascii_end(),
-                    )
-                    .await;
                     if let Err(e) = Self::maybe_handle_old_server_join_logging(
                         instance_id,
                         line.trim_ascii_end(),
@@ -1177,14 +1274,41 @@ impl Process {
         }
 
         let manually_killed = state.process_manager.was_manually_killed(uuid);
+        tracing::info!(
+            instance = %instance_id,
+            process = %uuid,
+            pid,
+            %mc_exit_status,
+            manually_killed,
+            "Minecraft process exited"
+        );
         if let Some(mut process) = state.process_manager.remove(uuid) {
-            for output_task in process.output_tasks.drain(..) {
-                if let Err(error) = output_task.await {
-                    tracing::warn!(%error, "Minecraft output task failed");
+            for mut output_task in process.output_tasks.drain(..) {
+                match tokio::time::timeout(
+                    OUTPUT_DRAIN_TIMEOUT,
+                    &mut output_task,
+                )
+                .await
+                {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => {
+                        tracing::warn!(%error, "Minecraft output task failed");
+                    }
+                    Err(_) => {
+                        // A lingering child helper process (e.g., JCEF) can keep
+                        // inherited stdout/stderr pipes open after Java exits.
+                        // Abort the drain so the launcher still emits Finished
+                        // and opens crash diagnostics instead of hanging forever.
+                        tracing::warn!(
+                            instance = %instance_id,
+                            pid,
+                            "Timed out draining Minecraft output stream after exit; aborting pipe reader"
+                        );
+                        output_task.abort();
+                    }
                 }
             }
         }
-        crate::api::multiplayer::minecraft_process_finished(&instance_id).await;
 
         // Now fully complete- update playtime one last time
         update_playtime(&mut last_updated_playtime, &instance_id, true).await;
@@ -1202,9 +1326,7 @@ impl Process {
         record_post_upgrade_launch_best_effort(&instance_id, clean_launch)
             .await;
 
-        // Publish play time update
-        // Allow failure, it will be stored locally and sent next time
-        // Sent in another thread as first call may take a couple seconds and hold up process ending
+        // Finalize the local playtime counter outside the exit path.
         let playtime_instance_id = instance_id.clone();
         tokio::spawn(async move {
             if let Err(e) =
@@ -1232,6 +1354,20 @@ impl Process {
             tracing::warn!("Failed to write exit status to log file: {}", e);
         }
 
+        let finished = emit_process(
+            &instance_id,
+            uuid,
+            pid,
+            false,
+            None,
+            ProcessPayloadType::Finished,
+            "Exited process",
+            Some(!mc_exit_status.success() && !manually_killed),
+        )
+        .await;
+
+        // Hashing the mods is only used for later crash diagnostics. The UI
+        // can show that the game has closed as soon as its exit is recorded.
         if mc_exit_status.success()
             && !manually_killed
             && let Err(error) =
@@ -1245,17 +1381,7 @@ impl Process {
             );
         }
 
-        emit_process(
-            &instance_id,
-            uuid,
-            pid,
-            false,
-            None,
-            ProcessPayloadType::Finished,
-            "Exited process",
-            Some(!mc_exit_status.success() && !manually_killed),
-        )
-        .await?;
+        finished?;
 
         // File changes detected while Minecraft was running are intentionally
         // deferred by synced-option reconciliation. Run one final pass after
@@ -1276,8 +1402,6 @@ impl Process {
                 );
             }
         });
-
-        let _ = state.discord_rpc.clear_to_default(true).await;
 
         if mc_exit_status.success() {
             // We do not wait on the post exist command to finish running! We let it spawn + run on its own.
@@ -1319,6 +1443,26 @@ impl Process {
 }
 
 #[cfg(test)]
+mod launch_reservation_tests {
+    use super::ProcessManager;
+
+    #[test]
+    fn a_preparing_instance_cannot_be_launched_twice() {
+        let manager = ProcessManager::new();
+        let first_launch = manager.begin_instance_launch("first").unwrap();
+        let other_launch = manager.begin_instance_launch("other").unwrap();
+
+        assert!(manager.begin_instance_launch("first").is_err());
+        assert!(manager.begin_instance_launch("other").is_err());
+
+        drop(first_launch);
+        assert!(manager.begin_instance_launch("first").is_ok());
+        assert!(manager.begin_instance_launch("other").is_err());
+        drop(other_launch);
+    }
+}
+
+#[cfg(test)]
 mod post_upgrade_tests {
     use super::*;
 
@@ -1329,7 +1473,7 @@ mod post_upgrade_tests {
 
         assert!(truncated.is_char_boundary(truncated.len()));
         assert!(truncated.len() <= MAX_LIVE_LOG_LINE_BYTES);
-        assert!(truncated.contains("truncated by Axolotl"));
+        assert!(truncated.contains("truncated by SITMC Launcher"));
         assert!(truncated.starts_with("prefix"));
         assert!(truncated.ends_with("suffix"));
     }
@@ -1346,7 +1490,7 @@ mod post_upgrade_tests {
 
         assert!(content.len() <= MAX_PERSISTED_LOG_LINE_BYTES);
         assert_eq!(content.len(), length_after_overflow);
-        assert!(content.contains("truncated by Axolotl"));
+        assert!(content.contains("truncated by SITMC Launcher"));
     }
 
     #[tokio::test]
@@ -1364,7 +1508,7 @@ mod post_upgrade_tests {
             .unwrap()
             .unwrap();
 
-        assert!(first.contains("truncated by Axolotl"));
+        assert!(first.contains("truncated by SITMC Launcher"));
         assert!(first.len() <= MAX_PERSISTED_LOG_LINE_BYTES);
         assert_eq!(second, "next\n");
     }

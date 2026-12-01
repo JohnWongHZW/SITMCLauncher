@@ -7,7 +7,6 @@ import { resolveBreadcrumbLabel } from '../../helpers/breadcrumb-label.ts'
 const localeFiles = {
 	'en-US': '../../locales/en-US/index.json',
 	'zh-CN': '../../locales/zh-CN/index.json',
-	'zh-TW': '../../locales/zh-TW/index.json',
 } as const
 
 const localeMessages = Object.fromEntries(
@@ -34,8 +33,6 @@ test('upgrade breadcrumb reuses localized Upgrade instance message at runtime', 
 	assert.equal(resolve(), 'Upgrade instance')
 	locale = 'zh-CN'
 	assert.equal(resolve(), '升级实例')
-	locale = 'zh-TW'
-	assert.equal(resolve(), '升級實例')
 })
 
 test('screenshots breadcrumb resolves through the active locale', () => {
@@ -54,20 +51,10 @@ test('screenshots breadcrumb resolves through the active locale', () => {
 	assert.equal(resolve(), '截图中心')
 })
 
-test('upgrade route paths, internal names, and breadcrumb depth stay unchanged', () => {
+test('unmanaged upgrade and Lab pages are not exposed as application routes', () => {
 	const routes = readFileSync(new URL('../../routes.js', import.meta.url), 'utf8')
-	assert.match(routes, /useRootContext: true,[\s\S]*?breadcrumb: \[\{ name: 'Upgrade' \}\]/)
-	assert.doesNotMatch(routes, /breadcrumb: \[\{ name: '\?Instance'[^\]]*\{ name: 'Upgrade' \}\]/)
-	for (const [path, name] of [
-		['', 'InstanceUpgrade'],
-		['compatibility', 'InstanceUpgradeCompatibility'],
-		['customize', 'InstanceUpgradeCustomize'],
-		['confirm', 'InstanceUpgradeConfirm'],
-		['progress', 'InstanceUpgradeProgress'],
-		['result', 'InstanceUpgradeResult'],
-	] as const) {
-		assert.match(routes, new RegExp(`path: '${path}',\\s+name: '${name}'`))
-	}
+	assert.doesNotMatch(routes, /name: 'InstanceUpgrade\w*'/)
+	assert.doesNotMatch(routes, /path: '\/lab(?:\/|')/)
 })
 
 test('breadcrumb component resolves Upgrade through formatMessage on each render', () => {

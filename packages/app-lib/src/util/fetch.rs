@@ -43,8 +43,6 @@ fn is_safe_redirect_location(location: &str) -> bool {
     location.len() <= MAX_REDIRECT_LOCATION_BYTES && location.is_ascii()
 }
 
-pub const DOWNLOAD_META_HEADER: &str = "modrinth-download-meta";
-
 const BMCLAPI_BASE_URL: &str = "https://bmclapi2.bangbang93.com";
 const MCIM_BASE_URL: &str = "https://mod.mcimirror.top";
 pub(crate) const TIANPAO_HOST: &str = "mod.tianpao.top";
@@ -261,7 +259,6 @@ pub struct DownloadRequest {
     pub url: String,
     pub resource: ResourceClass,
     pub integrity: Integrity,
-    pub download_meta: Option<DownloadMeta>,
     pub header: Option<(String, String)>,
     pub candidate_urls: Vec<String>,
     /// Whether range-segmented (multi-connection) downloading is allowed.
@@ -291,7 +288,6 @@ impl DownloadRequest {
             url: url.into(),
             resource,
             integrity: Integrity::default(),
-            download_meta: None,
             header: None,
             candidate_urls: Vec::new(),
             allow_segmented_download: true,
@@ -323,11 +319,6 @@ impl DownloadRequest {
 
     pub fn with_integrity(mut self, integrity: Integrity) -> Self {
         self.integrity = integrity;
-        self
-    }
-
-    pub fn with_download_meta(mut self, download_meta: DownloadMeta) -> Self {
-        self.download_meta = Some(download_meta);
         self
     }
 
@@ -934,20 +925,6 @@ pub enum DownloadReason {
     Dependency,
     Modpack,
     Update,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct DownloadMeta {
-    pub reason: DownloadReason,
-    pub game_version: String,
-    pub loader: String,
-    pub dependent_on: Option<String>,
-}
-
-impl DownloadMeta {
-    pub fn to_header_value(&self) -> String {
-        serde_json::to_string(self).unwrap_or_default()
-    }
 }
 
 #[derive(Debug)]
@@ -1589,7 +1566,6 @@ async fn fetch_hedged_metadata(
 pub async fn fetch(
     url: &str,
     sha1: Option<&str>,
-    download_meta: Option<&DownloadMeta>,
     uri_path: Option<&'static str>,
     semaphore: &FetchSemaphore,
     exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite>,
@@ -1600,7 +1576,6 @@ pub async fn fetch(
         sha1,
         None,
         None,
-        download_meta,
         None,
         uri_path,
         semaphore,
@@ -1614,7 +1589,6 @@ pub async fn fetch(
 pub async fn fetch_official(
     url: &str,
     sha1: Option<&str>,
-    download_meta: Option<&DownloadMeta>,
     uri_path: Option<&'static str>,
     semaphore: &FetchSemaphore,
     exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite>,
@@ -1626,7 +1600,6 @@ pub async fn fetch_official(
         sha1,
         None,
         None,
-        download_meta,
         None,
         uri_path,
         semaphore,
@@ -1664,7 +1637,6 @@ where
         url,
         sha1,
         json_body,
-        None,
         None,
         None,
         uri_path,
@@ -1719,7 +1691,6 @@ where
         json_body,
         None,
         None,
-        None,
         uri_path,
         semaphore,
         exec,
@@ -1743,7 +1714,6 @@ pub async fn fetch_advanced(
     sha1: Option<&str>,
     json_body: Option<serde_json::Value>,
     header: Option<(&str, &str)>,
-    download_meta: Option<&DownloadMeta>,
     loading_bar: Option<(&LoadingBarId, f64)>,
     uri_path: Option<&'static str>,
     semaphore: &FetchSemaphore,
@@ -1755,7 +1725,6 @@ pub async fn fetch_advanced(
         sha1,
         json_body,
         header,
-        download_meta,
         loading_bar,
         uri_path,
         semaphore,
@@ -1774,7 +1743,6 @@ pub async fn fetch_advanced_with_client(
     sha1: Option<&str>,
     json_body: Option<serde_json::Value>,
     header: Option<(&str, &str)>,
-    download_meta: Option<&DownloadMeta>,
     loading_bar: Option<(&LoadingBarId, f64)>,
     uri_path: Option<&'static str>,
     semaphore: &FetchSemaphore,
@@ -1787,7 +1755,6 @@ pub async fn fetch_advanced_with_client(
         sha1,
         json_body,
         header,
-        download_meta,
         loading_bar,
         uri_path,
         semaphore,
@@ -1809,7 +1776,6 @@ async fn fetch_advanced_with_client_and_progress(
     sha1: Option<&str>,
     json_body: Option<serde_json::Value>,
     header: Option<(&str, &str)>,
-    download_meta: Option<&DownloadMeta>,
     loading_bar: Option<(&LoadingBarId, f64)>,
     uri_path: Option<&'static str>,
     semaphore: &FetchSemaphore,
@@ -1857,7 +1823,6 @@ async fn fetch_advanced_with_client_and_progress(
     let mut attempt_history = VecDeque::new();
     let hedge_is_safe = method == Method::GET
         && json_body.is_none()
-        && download_meta.is_none()
         && progress.is_none()
         && creds.is_none()
         && header.is_none_or(|(name, _)| !is_sensitive_header(name))
@@ -1906,15 +1871,6 @@ async fn fetch_advanced_with_client_and_progress(
         let route_source = route.source;
         let request_target = if is_mirror { "mirror" } else { "official" };
         let has_next_route = route_index + 1 < request_routes.len();
-        let download_meta_header = (!is_mirror
-            && is_official_modrinth_download_url(request_url))
-        .then(|| {
-            download_meta.map(|m| {
-                (DOWNLOAD_META_HEADER.to_string(), m.to_header_value())
-            })
-        })
-        .flatten();
-
         let max_attempts = if modrinth_request_kind == Some("CDN") {
             if is_mirror { 1 } else { MODRINTH_CDN_ATTEMPTS }
         } else {
@@ -1942,7 +1898,6 @@ async fn fetch_advanced_with_client_and_progress(
             );
 
             let protected_headers = creds.is_some()
-                || download_meta_header.is_some()
                 || header.is_some_and(|header| is_sensitive_header(header.0));
             let route_client = match (route.proxy, protected_headers) {
                 (ProxyPolicy::System, false)
@@ -1975,11 +1930,6 @@ async fn fetch_advanced_with_client_and_progress(
                 && let Some(ref creds) = creds
             {
                 req = req.header("Authorization", &creds.session);
-            }
-
-            if let Some((name, value)) = &download_meta_header {
-                tracing::debug!("Sending download analytics: {value}");
-                req = req.header(name.as_str(), value.as_str());
             }
 
             let permit = semaphore.0.acquire().await?;
@@ -3409,7 +3359,6 @@ async fn probe_route_throughput(
     total_size: u64,
     custom_header: Option<&(String, String)>,
     credentials: Option<&crate::state::ModrinthCredentials>,
-    download_meta: Option<&DownloadMeta>,
     semaphore: &FetchSemaphore,
     system_client: &reqwest::Client,
     direct_client: &reqwest::Client,
@@ -3429,7 +3378,6 @@ async fn probe_route_throughput(
             route,
             custom_header,
             credentials,
-            download_meta,
             Some(0),
             Some(probe_end),
             system_client,
@@ -3509,7 +3457,6 @@ async fn probe_faster_route(
     total_size: u64,
     custom_header: Option<&(String, String)>,
     credentials: Option<&crate::state::ModrinthCredentials>,
-    download_meta: Option<&DownloadMeta>,
     semaphore: &FetchSemaphore,
     system_client: &reqwest::Client,
     direct_client: &reqwest::Client,
@@ -3537,7 +3484,6 @@ async fn probe_faster_route(
             total_size,
             custom_header,
             credentials,
-            download_meta,
             semaphore,
             system_client,
             direct_client,
@@ -3733,7 +3679,6 @@ async fn run_task_probe(
                 plan.size,
                 request.header.as_ref(),
                 None,
-                request.download_meta.as_ref(),
                 semaphore,
                 system_client,
                 direct_client,
@@ -3896,7 +3841,6 @@ async fn download_tail_candidate(
     requested_end: u64,
     custom_header: Option<&(String, String)>,
     credentials: Option<&crate::state::ModrinthCredentials>,
-    download_meta: Option<&DownloadMeta>,
     part_path: &Path,
     candidate_index: usize,
     system_client: &reqwest::Client,
@@ -3916,7 +3860,6 @@ async fn download_tail_candidate(
             route,
             custom_header,
             credentials,
-            download_meta,
             Some(requested_start),
             Some(requested_end),
             system_client,
@@ -4011,7 +3954,6 @@ async fn race_tail_candidates(
     requested_end: u64,
     custom_header: Option<&(String, String)>,
     credentials: Option<&crate::state::ModrinthCredentials>,
-    download_meta: Option<&DownloadMeta>,
     part_path: &Path,
     system_client: &reqwest::Client,
     direct_client: &reqwest::Client,
@@ -4026,7 +3968,6 @@ async fn race_tail_candidates(
         requested_end,
         custom_header,
         credentials,
-        download_meta,
         part_path,
         0,
         system_client,
@@ -4042,7 +3983,6 @@ async fn race_tail_candidates(
         requested_end,
         custom_header,
         credentials,
-        download_meta,
         part_path,
         1,
         system_client,
@@ -4070,7 +4010,6 @@ async fn download_segment(
     total_size: u64,
     custom_header: Option<&(String, String)>,
     credentials: Option<&crate::state::ModrinthCredentials>,
-    download_meta: Option<&DownloadMeta>,
     part_path: &Path,
     output: &Arc<crate::util::download::range_output::RangeOutput>,
     _permit: NativeConnectionPermit<'_>,
@@ -4114,7 +4053,6 @@ async fn download_segment(
                 route,
                 custom_header,
                 credentials,
-                download_meta,
                 Some(requested_start),
                 Some(requested_end),
                 system_client,
@@ -4242,7 +4180,6 @@ async fn download_segment(
                                 hedge_end,
                                 custom_header,
                                 credentials,
-                                download_meta,
                                 part_path,
                                 system_client,
                                 direct_client,
@@ -4627,7 +4564,6 @@ async fn try_segmented_download(
             size,
             request.header.as_ref(),
             credentials,
-            request.download_meta.as_ref(),
             part_path,
             &output,
             permit,
@@ -4750,7 +4686,7 @@ async fn try_segmented_download(
                         size,
                         request.header.as_ref(),
                         credentials,
-                        request.download_meta.as_ref(),
+
                         semaphore,
                         system_client,
                         direct_client,
@@ -4847,7 +4783,6 @@ async fn try_segmented_download(
                             size,
                             request.header.as_ref(),
                             credentials,
-                            None,
                             part_path,
                             &output,
                             permit,
@@ -7643,7 +7578,6 @@ mod tests {
             data.len() as u64,
             None,
             None,
-            None,
             &semaphore,
             &client,
             &client,
@@ -7670,7 +7604,6 @@ mod tests {
                 &candidates,
                 1,
                 data.len() as u64,
-                None,
                 None,
                 None,
                 &semaphore,
@@ -8044,7 +7977,6 @@ mod tests {
             &route,
             DownloadRange::new(0, 0, data.len() as u64 - 1),
             data.len() as u64,
-            None,
             None,
             None,
             &part_path,
@@ -8689,7 +8621,6 @@ async fn run_native_route_attempts(
                 &attempt_route,
                 request.header.as_ref(),
                 credentials,
-                request.download_meta.as_ref(),
                 (resume_offset > 0).then_some(resume_offset),
                 None,
             ),
@@ -9061,7 +8992,7 @@ async fn run_native_route_attempts(
                             total_size,
                             request.header.as_ref(),
                             credentials,
-                            request.download_meta.as_ref(),
+
                             semaphore,
                             &NO_REDIRECT_REQWEST_CLIENT,
                             &DIRECT_REQWEST_CLIENT,

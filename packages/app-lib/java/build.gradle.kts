@@ -1,3 +1,5 @@
+import java.io.IOException
+import java.net.URL
 import java.security.MessageDigest
 
 plugins {
@@ -52,6 +54,22 @@ tasks.shadowJar {
     relocationPrefix = "com.modrinth.theseus.shadow"
 }
 
+fun URL.downloadAuthlibAgent(): ByteArray {
+    var attempt = 1
+    while (true) {
+        try {
+            return openConnection().apply {
+                connectTimeout = 10_000
+                readTimeout = 30_000
+            }.getInputStream().use { it.readBytes() }
+        } catch (failure: IOException) {
+            if (attempt == 3) throw failure
+            Thread.sleep(attempt * 1_000L)
+            attempt++
+        }
+    }
+}
+
 val authlibInjector by tasks.registering {
     notCompatibleWithConfigurationCache("Downloads and verifies a pinned external Java agent")
     val output = layout.buildDirectory.file("libs/authlib-injector.jar")
@@ -67,7 +85,7 @@ val authlibInjector by tasks.registering {
     doLast {
         val bytes = uri(
             "https://www.sitmc.club/sit/authlib-injector-union-1.4.0.jar",
-        ).toURL().readBytes()
+        ).toURL().downloadAuthlibAgent()
         val checksum = MessageDigest.getInstance("SHA-256")
             .digest(bytes)
             .joinToString("") { "%02x".format(it) }

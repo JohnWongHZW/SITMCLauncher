@@ -19,15 +19,13 @@ import {
 } from './settings-search-index.ts'
 
 const settingsComponentFiles = {
-	interface: ['./AppearanceSettings.vue'],
+	interface: ['./AppearanceSettings.vue', './LanguageSettings.vue'],
 	'home-navigation': ['./AppearanceSettings.vue'],
-	'language-translation': ['./LanguageTranslationSettings.vue', './LanguageSettings.vue'],
 	'shortcut-settings': ['./KeybindSettings.vue'],
 	'java-performance': ['./JavaSettings.vue'],
 	'instance-sync': ['./instances/index.vue'],
 	'content-downloads': ['./AppearanceSettings.vue', './ResourceManagementSettings.vue'],
 	'storage-backups': ['./ResourceManagementSettings.vue', './StorageSettings.vue'],
-	'privacy-data': ['./PrivacySettings.vue'],
 	updates: ['./UpdateSettings.vue'],
 	logs: ['./LogsSettings.vue'],
 	about: ['./AboutSettings.vue'],
@@ -148,7 +146,7 @@ test('developer-only settings stay out of the normal search categories', () => {
 
 test('settings navigation groups preserve the intended Axolotl information architecture', () => {
 	const categoriesForGroup = (
-		group: 'launcher' | 'game' | 'data-privacy' | 'support' | 'developer',
+		group: 'launcher' | 'game' | 'support' | 'developer',
 		developerMode = false,
 	) =>
 		getVisibleSettingsCategoryDefinitions(developerMode)
@@ -159,14 +157,13 @@ test('settings navigation groups preserve the intended Axolotl information archi
 		'interface',
 		'home-navigation',
 		'shortcut-settings',
-		'language-translation',
 	])
 	assert.deepEqual(categoriesForGroup('game'), [
 		'instance-sync',
 		'java-performance',
 		'content-downloads',
+		'storage-backups',
 	])
-	assert.deepEqual(categoriesForGroup('data-privacy'), ['storage-backups', 'privacy-data'])
 	assert.deepEqual(categoriesForGroup('support'), ['updates', 'about', 'logs'])
 	assert.deepEqual(categoriesForGroup('developer'), [])
 	assert.deepEqual(categoriesForGroup('developer', true), ['feature-flags'])

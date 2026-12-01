@@ -1,6 +1,7 @@
 use super::{
-    Credentials, MinecraftAccountType, MinecraftCharacterExpressionState,
-    MinecraftCape, MinecraftProfile, MinecraftSkin, MinecraftSkinVariant,
+    Credentials, MinecraftAccountType, MinecraftCape,
+    MinecraftCharacterExpressionState, MinecraftProfile, MinecraftSkin,
+    MinecraftSkinVariant,
 };
 use crate::ErrorKind;
 use crate::util::fetch::INSECURE_REQWEST_CLIENT;
@@ -535,7 +536,9 @@ pub async fn fetch_yggdrasil_profile(
     }))
 }
 
-fn decode_session_textures(encoded_textures: &str) -> Result<SessionTextures, String> {
+fn decode_session_textures(
+    encoded_textures: &str,
+) -> Result<SessionTextures, String> {
     let decoded = BASE64_STANDARD
         .decode(encoded_textures)
         .or_else(|_| BASE64_STANDARD_NO_PAD.decode(encoded_textures))
@@ -822,9 +825,11 @@ mod tests {
         )
         .unwrap();
         let slim_textures = decode_session_textures(&slim).unwrap();
-        let slim =
-            decode_session_skin(profile_id, slim_textures.skin.expect("slim skin"))
-                .unwrap();
+        let slim = decode_session_skin(
+            profile_id,
+            slim_textures.skin.expect("slim skin"),
+        )
+        .unwrap();
         assert_eq!(classic.variant, MinecraftSkinVariant::Classic);
         assert_eq!(slim.variant, MinecraftSkinVariant::Slim);
         assert_eq!(classic.id, profile_id);

@@ -1,121 +1,4 @@
-use std::process::Command;
 use tauri_build::{DefaultPermissionRule, InlinedPlugin};
-
-#[cfg(windows)]
-const NPM_COMMAND: &str = "npm.cmd";
-#[cfg(not(windows))]
-const NPM_COMMAND: &str = "npm";
-
-fn run_command(command: &mut Command, description: &str) {
-    let status = command.status().unwrap_or_else(|error| {
-        panic!("Failed to start {description}: {error}")
-    });
-    assert!(
-        status.success(),
-        "{description} failed with status {status}"
-    );
-}
-
-fn newest_mtime(path: &std::path::Path) -> Option<std::time::SystemTime> {
-    let mut newest: Option<std::time::SystemTime> = None;
-    if path.is_file() {
-        return path.metadata().and_then(|m| m.modified()).ok();
-    }
-    if path.is_dir() {
-        if let Ok(entries) = std::fs::read_dir(path) {
-            for entry in entries.flatten() {
-                if let Some(time) = newest_mtime(&entry.path()) {
-                    newest =
-                        Some(newest.map_or(time, |current| current.max(time)));
-                }
-            }
-        }
-    }
-    newest
-}
-
-fn blockbench_skin_is_fresh(
-    blockbench_dir: &std::path::Path,
-    synced_bundle: &std::path::Path,
-) -> bool {
-    let bundle = blockbench_dir.join("dist/skin.bundle.js");
-    let Ok(bundle_time) = bundle.metadata().and_then(|m| m.modified()) else {
-        return false;
-    };
-    let Ok(synced_time) = synced_bundle.metadata().and_then(|m| m.modified())
-    else {
-        return false;
-    };
-    if synced_time < bundle_time {
-        return false;
-    }
-
-    // Inputs that feed `npm run build-skin` or the resource sync. node_modules
-    // is intentionally excluded: it is huge and its mtimes churn independently
-    // of Blockbench sources.
-    let input_paths = [
-        blockbench_dir.join("package.json"),
-        blockbench_dir.join("package-lock.json"),
-        blockbench_dir.join("build.js"),
-        blockbench_dir.join("js"),
-        blockbench_dir.join("css"),
-        blockbench_dir.join("assets"),
-        blockbench_dir.join("font"),
-        blockbench_dir.join("index.html"),
-    ];
-    input_paths.iter().all(|input| {
-        newest_mtime(input)
-            .map(|input_time| input_time <= bundle_time)
-            .unwrap_or(true)
-    })
-}
-
-fn build_blockbench_skin_editor() {
-    if std::env::var_os("AXOLOTL_SKIP_BLOCKBENCH_BUILD").is_some_and(|value| {
-        !value.is_empty() && value != "0" && value != "false"
-    }) {
-        println!(
-            "cargo:warning=AXOLOTL_SKIP_BLOCKBENCH_BUILD set; skipping Blockbench skin editor build"
-        );
-        return;
-    }
-
-    let blockbench_dir = std::path::Path::new("../../third-party/blockbench");
-    assert!(
-        blockbench_dir.join("package.json").is_file(),
-        "Blockbench skin editor submodule is missing. Run git submodule update --init --recursive."
-    );
-
-    let synced_bundle = std::path::Path::new(
-        "resources/blockbench-skin/dist/skin.bundle.js.gz",
-    );
-    if blockbench_skin_is_fresh(blockbench_dir, synced_bundle) {
-        return;
-    }
-
-    if !blockbench_dir.join("node_modules").is_dir() {
-        run_command(
-            Command::new(NPM_COMMAND)
-                .arg("ci")
-                .current_dir(blockbench_dir),
-            "Blockbench skin editor dependency install",
-        );
-    }
-
-    run_command(
-        Command::new(NPM_COMMAND)
-            .arg("run")
-            .arg("build-skin")
-            .current_dir(blockbench_dir),
-        "Blockbench skin editor build",
-    );
-    run_command(
-        Command::new("node")
-            .arg("scripts/axolotl/sync-blockbench-skin-editor.mjs")
-            .current_dir("../.."),
-        "Blockbench skin editor resource sync",
-    );
-}
 
 fn main() {
     println!("cargo:rerun-if-changed=tauri.conf.json");
@@ -124,56 +7,12 @@ fn main() {
     println!("cargo:rerun-if-changed=tauri.linux.conf.json");
     println!("cargo:rerun-if-changed=tauri-modern.conf.json");
     println!("cargo:rerun-if-changed=tauri-release.conf.json");
-    // Watch Blockbench inputs only. Watching the whole submodule (including
-    // node_modules) made any npm install churn re-run the entire build script.
-    println!(
-        "cargo:rerun-if-changed=../../third-party/blockbench/package.json"
-    );
-    println!(
-        "cargo:rerun-if-changed=../../third-party/blockbench/package-lock.json"
-    );
-    println!("cargo:rerun-if-changed=../../third-party/blockbench/build.js");
-    println!("cargo:rerun-if-changed=../../third-party/blockbench/js");
-    println!("cargo:rerun-if-changed=../../third-party/blockbench/css");
-    println!("cargo:rerun-if-changed=../../third-party/blockbench/assets");
-    println!("cargo:rerun-if-changed=../../third-party/blockbench/font");
-    println!("cargo:rerun-if-changed=../../third-party/blockbench/index.html");
     // Tauri validates frontendDist during Cargo metadata/check builds. The
     // frontend build runs in parallel in CI, so create the directory before
     // tauri-build reads the configuration. A real frontend build overwrites
     // this directory with the actual assets before packaging.
     std::fs::create_dir_all("../app-frontend/dist")
         .expect("Failed to create the frontend distribution directory");
-    build_blockbench_skin_editor();
-
-    let cubiomes_dir = std::path::Path::new("vendor/cubiomes");
-    cc::Build::new()
-        .include(cubiomes_dir)
-        .include(cubiomes_dir.join("tables"))
-        .file("src/seed_map/cubiomes_bridge.c")
-        .files([
-            "vendor/cubiomes/biomenoise.c",
-            "vendor/cubiomes/biomes.c",
-            "vendor/cubiomes/finders.c",
-            "vendor/cubiomes/generator.c",
-            "vendor/cubiomes/layers.c",
-            "vendor/cubiomes/noise.c",
-            "vendor/cubiomes/quadbase.c",
-            "vendor/cubiomes/util.c",
-        ])
-        .opt_level(3)
-        .flag_if_supported("-fwrapv")
-        .warnings(false)
-        .compile("axolotl-cubiomes");
-
-    println!("cargo:rerun-if-changed=src/seed_map/cubiomes_bridge.c");
-    println!("cargo:rerun-if-changed=src/seed_map/cubiomes_bridge.h");
-    println!("cargo:rerun-if-changed=vendor/cubiomes");
-    // Build scripts run for the host, so use Cargo's target metadata rather
-    // than `cfg(target_os = ...)` when deciding whether libm is needed.
-    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
-        println!("cargo:rustc-link-lib=m");
-    }
 
     // Sadly, there is no better way to do it right now
     // You could try parsing source code here and detecting #[tauri::command]
@@ -253,30 +92,6 @@ fn main() {
                     ),
             )
             .plugin(
-                "content-favorites",
-                InlinedPlugin::new()
-                    .commands(&[
-                        "content_favorites_list",
-                        "content_favorites_add",
-                        "content_favorites_remove",
-                    ])
-                    .default_permission(
-                        DefaultPermissionRule::AllowAllCommands,
-                    ),
-            )
-            .plugin(
-                "datapacks",
-                InlinedPlugin::new()
-                    .commands(&[
-                        "list_datapacks",
-                        "delete_datapack",
-                        "set_datapack_enabled",
-                    ])
-                    .default_permission(
-                        DefaultPermissionRule::AllowAllCommands,
-                    ),
-            )
-            .plugin(
                 "curseforge",
                 InlinedPlugin::new()
                     .commands(&[
@@ -304,20 +119,6 @@ fn main() {
                         "curseforge_configure_manual_download_watcher",
                         "curseforge_install_modpack",
                         "curseforge_update_managed_modpack",
-                    ])
-                    .default_permission(
-                        DefaultPermissionRule::AllowAllCommands,
-                    ),
-            )
-            .plugin(
-                "mcarchive",
-                InlinedPlugin::new()
-                    .commands(&[
-                        "mcarchive_get_game_versions",
-                        "mcarchive_search_mods",
-                        "mcarchive_get_mod_by_slug",
-                        "mcarchive_get_file_by_filename",
-                        "mcarchive_get_file_by_sha256",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
@@ -414,9 +215,14 @@ fn main() {
                 InlinedPlugin::new()
                     .commands(&[
                         "get_available_capes",
+                        "get_society_skin_limits",
                         "get_available_skins",
                         "add_and_equip_custom_skin",
                         "equip_skin",
+                        "equip_society_cape",
+                        "equip_society_appearance",
+                        "upload_society_cape",
+                        "remove_society_cape",
                         "remove_custom_skin",
                         "save_custom_skin",
                         "set_custom_skin_order",
@@ -424,6 +230,7 @@ fn main() {
                         "flush_pending_skin_change",
                         "flush_pending_skin_change_for_profile",
                         "normalize_skin_texture",
+                        "load_cape_preview_texture",
                         "get_dragged_skin_data",
                     ])
                     .default_permission(
@@ -490,18 +297,6 @@ fn main() {
                         "process_get_by_instance_id",
                         "process_kill",
                         "process_wait_for",
-                    ])
-                    .default_permission(
-                        DefaultPermissionRule::AllowAllCommands,
-                    ),
-            )
-            .plugin(
-                "planet-minecraft",
-                InlinedPlugin::new()
-                    .commands(&[
-                        "planet_minecraft_connector_available",
-                        "planet_minecraft_search_projects",
-                        "planet_minecraft_get_project",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
@@ -620,6 +415,13 @@ fn main() {
                         "instance_list_synced_servers",
                         "instance_update_synced_server",
                         "instance_remove_synced_server",
+                        "instance_list_synced_packs",
+                        "instance_get_pack_sync_preview",
+                        "instance_sync_pack",
+                        "instance_desync_pack",
+                        "instance_upload_synced_pack",
+                        "instance_set_synced_pack_enabled",
+                        "instance_remove_synced_pack",
                         "instance_get_synced_game_options_config",
                         "instance_preview_synced_game_option_changes",
                         "instance_save_synced_game_option_changes",
@@ -646,52 +448,11 @@ fn main() {
                     .commands(&[
                         "settings_get",
                         "settings_set",
-                        "privacy_get",
-                        "privacy_set",
-                        "telemetry_set",
-                        "discord_rpc_set",
                         "download_engine_set",
                         "cancel_directory_change",
                         "proxy_get",
                         "proxy_set",
                         "proxy_test",
-                    ])
-                    .default_permission(
-                        DefaultPermissionRule::AllowAllCommands,
-                    ),
-            )
-            .plugin(
-                "seed-map",
-                InlinedPlugin::new()
-                    .commands(&[
-                        "seed_map_profiles",
-                        "seed_map_render_tile",
-                        "seed_map_find_features",
-                        "seed_map_spawn",
-                        "seed_map_biome_at",
-                        "seed_map_scan_ores",
-                        "seed_map_read_level_dat",
-                    ])
-                    .default_permission(
-                        DefaultPermissionRule::AllowAllCommands,
-                    ),
-            )
-            .plugin(
-                "schematic-preview",
-                InlinedPlugin::new()
-                    .commands(&[
-                        "schematic_preview_open",
-                        "schematic_preview_list_instance_files",
-                        "schematic_preview_list_instance_resource_packs",
-                        "schematic_preview_read_chunk",
-                        "schematic_preview_prepare_resources",
-                        "schematic_preview_block_info",
-                        "schematic_preview_apply_edits",
-                        "schematic_preview_transform",
-                        "schematic_preview_export_sponge",
-                        "schematic_preview_export_litematic",
-                        "schematic_preview_cancel",
-                        "schematic_preview_close",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
@@ -734,21 +495,6 @@ fn main() {
                     ),
             )
             .plugin(
-                "translation",
-                InlinedPlugin::new()
-                    .commands(&[
-                        "translation_get_settings",
-                        "translation_update_settings",
-                        "translation_test_provider",
-                        "translation_translate",
-                        "translation_clear_cache",
-                        "translation_google_ip_pool_size",
-                    ])
-                    .default_permission(
-                        DefaultPermissionRule::AllowAllCommands,
-                    ),
-            )
-            .plugin(
                 "shortcuts",
                 InlinedPlugin::new()
                     .commands(&["create_instance_shortcut"])
@@ -761,6 +507,7 @@ fn main() {
                 InlinedPlugin::new()
                     .commands(&[
                         "get_os",
+                        "is_windows_workstation",
                         "is_network_metered",
                         "should_disable_mouseover",
                         "highlight_in_folder",
@@ -771,7 +518,6 @@ fn main() {
                         "show_app_db_backups_folder",
                         "progress_bars_list",
                         "get_opening_command",
-                        "get_minecraft_news",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
@@ -780,7 +526,12 @@ fn main() {
             .plugin(
                 "storage",
                 InlinedPlugin::new()
-                    .commands(&["storage_scan_start", "storage_open_paths"])
+                    .commands(&[
+                        "storage_scan_start",
+                        "storage_open_paths",
+                        "storage_scan_reclaimable",
+                        "storage_cleanup_reclaimable",
+                    ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
                     ),
@@ -863,94 +614,6 @@ fn main() {
                         "get_server_status",
                         "start_join_singleplayer_world",
                         "start_join_server",
-                    ])
-                    .default_permission(
-                        DefaultPermissionRule::AllowAllCommands,
-                    ),
-            )
-            .plugin(
-                "terracotta",
-                InlinedPlugin::new()
-                    .commands(&[
-                        "terracotta_get_state",
-                        "terracotta_get_meta",
-                        "terracotta_start",
-                        "terracotta_stop",
-                        "terracotta_host",
-                        "terracotta_join",
-                        "terracotta_reset",
-                        "terracotta_get_platform_key",
-                        "terracotta_check_for_update",
-                        "terracotta_download",
-                        "terracotta_update",
-                        "terracotta_get_player_name",
-                        "terracotta_get_diagnostic_report",
-                    ])
-                    .default_permission(
-                        DefaultPermissionRule::AllowAllCommands,
-                    ),
-            )
-            .plugin(
-                "multiplayer",
-                InlinedPlugin::new()
-                    .commands(&[
-                        "multiplayer_get_state",
-                        "multiplayer_get_nodes",
-                        "multiplayer_get_detected_ports",
-                        "multiplayer_download_hongshi",
-                        "multiplayer_switch_provider",
-                        "multiplayer_prepare_terracotta",
-                        "multiplayer_host",
-                        "multiplayer_join",
-                        "multiplayer_stop",
-                        "multiplayer_reset",
-                        "multiplayer_get_player_name",
-                        "multiplayer_open_hongshi_logs",
-                    ])
-                    .default_permission(
-                        DefaultPermissionRule::AllowAllCommands,
-                    ),
-            )
-            .plugin(
-                "servers",
-                InlinedPlugin::new()
-                    .commands(&[
-                        "servers_list",
-                        "servers_get",
-                        "servers_create",
-                        "servers_update_settings",
-                        "servers_set_icon",
-                        "servers_delete",
-                        "servers_read_file",
-                        "servers_write_file",
-                        "servers_download_file",
-                        "servers_install_forge",
-                        "servers_install_modpack",
-                        "servers_start",
-                        "servers_send_command",
-                        "servers_send_console_input",
-                        "servers_resize_console",
-                        "servers_stop",
-                        "servers_kill",
-                        "servers_kill_port_process",
-                        "servers_port_process",
-                        "servers_get_log_buffer",
-                        "servers_clear_log",
-                    ])
-                    .default_permission(
-                        DefaultPermissionRule::AllowAllCommands,
-                    ),
-            )
-            .plugin(
-                "mod-translation",
-                InlinedPlugin::new()
-                    .commands(&[
-                        "mod_translation_analyze",
-                        "mod_translation_translate",
-                        "mod_translation_cancel",
-                        "mod_translation_list_tasks",
-                        "mod_translation_get_task",
-                        "mod_translation_dismiss_task",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,

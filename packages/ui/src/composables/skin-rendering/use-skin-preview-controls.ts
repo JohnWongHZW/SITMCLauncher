@@ -1,4 +1,4 @@
-import { type ComputedRef, type Ref, ref } from 'vue'
+import { type ComputedRef, type Ref, ref, watch } from 'vue'
 
 type MaybeReadonlyRef<T> = Ref<T> | ComputedRef<T>
 
@@ -13,6 +13,16 @@ export function useSkinPreviewControls({
 	const isDragging = ref(false)
 	const previousX = ref(0)
 	const hasDragged = ref(false)
+
+	function setRotation(rotation: number) {
+		modelRotation.value = rotation + Math.PI
+	}
+
+	watch(initialRotation, (nextRotation) => {
+		if (nextRotation !== undefined) {
+			setRotation(nextRotation)
+		}
+	})
 
 	function onPointerDown(event: PointerEvent) {
 		;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
@@ -57,5 +67,6 @@ export function useSkinPreviewControls({
 		onPointerDown,
 		onPointerMove,
 		onPointerUp,
+		setRotation,
 	}
 }

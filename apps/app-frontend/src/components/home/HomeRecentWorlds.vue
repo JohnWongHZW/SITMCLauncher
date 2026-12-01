@@ -12,11 +12,13 @@ import {
 	type HomeWidgetSize,
 } from '@/components/home/home-dashboard'
 import { useHomeDashboardRuntime } from '@/components/home/home-dashboard-runtime'
+import ConfirmDeleteInstanceModal from '@/components/ui/modal/ConfirmDeleteInstanceModal.vue'
 import InstanceItem from '@/components/ui/world/InstanceItem.vue'
 import WorldItem from '@/components/ui/world/WorldItem.vue'
 import { useMinecraftLaunchError } from '@/composables/useMinecraftLaunchError'
-import { trackEvent } from '@/helpers/analytics'
-import { kill, run } from '@/helpers/instance'
+import { kill, remove, run } from '@/helpers/instance'
+import { useInstanceLaunchState } from '@/helpers/instance-launch-state'
+import { isRequiredManagedInstance } from '@/helpers/managed'
 import type { GameInstance } from '@/helpers/types'
 import {
 	getWorldIdentifier,
@@ -46,6 +48,7 @@ const { handleError } = injectNotificationManager()
 const { formatMessage } = useVIntl()
 const handleMinecraftLaunchError = useMinecraftLaunchError()
 const runtime = useHomeDashboardRuntime()
+const launchState = useInstanceLaunchState()
 const { gameVersions, recentWorlds, runningInstanceIds } = runtime
 
 const messages = defineMessages({
@@ -64,7 +67,14 @@ type RecentItem =
 	| { type: 'instance'; last_played: Dayjs; instance: GameInstance }
 
 const startingWorldKey = ref<string | null>(null)
-const playingWorldKey = ref<string | null>(null)
+const playingWorld = ref<{ key: string; instanceId: string } | null>(null)
+const removalTarget = ref<GameInstance>()
+const deleteModal = ref<InstanceType<typeof ConfirmDeleteInstanceModal>>()
+
+function confirmRemove(instance: GameInstance) {
+	removalTarget.value = instance
+	deleteModal.value?.show()
+}
 
 const instanceById = computed(
 	() => new Map(props.instances.map((instance) => [instance.id, instance])),
@@ -102,8 +112,8 @@ function serverDataFor(world: WorldWithInstance) {
 }
 
 watch(runningInstanceIds, (instanceIds) => {
-	if (playingWorldKey.value && !instanceIds.includes(playingWorldKey.value.split(':', 1)[0])) {
-		playingWorldKey.value = null
+	if (playingWorld.value && !instanceIds.includes(playingWorld.value.instanceId)) {
+		playingWorld.value = null
 	}
 })
 
@@ -117,12 +127,7 @@ async function joinWorld(world: WorldWithInstance, instance: GameInstance) {
 		} else {
 			await start_join_singleplayer_world(world.instance_id, world.path)
 		}
-		playingWorldKey.value = key
-		trackEvent('InstanceStart', {
-			loader: instance.loader,
-			game_version: instance.game_version,
-			source: 'HomeRecentWorld',
-		})
+		playingWorld.value = { key, instanceId: world.instance_id }
 	} catch (error) {
 		const handled = await handleMinecraftLaunchError(error, {
 			instance_id: instance.id,
@@ -137,11 +142,6 @@ async function joinWorld(world: WorldWithInstance, instance: GameInstance) {
 async function playInstance(instance: GameInstance) {
 	try {
 		await run(instance.id)
-		trackEvent('InstanceStart', {
-			loader: instance.loader,
-			game_version: instance.game_version,
-			source: 'HomeRecentWorld',
-		})
 	} catch (error) {
 		const handled = await handleMinecraftLaunchError(error, {
 			instance_id: instance.id,
@@ -153,16 +153,16 @@ async function playInstance(instance: GameInstance) {
 
 async function stopInstance(instance: GameInstance) {
 	await kill(instance.id).catch(handleError)
-	playingWorldKey.value = null
-	trackEvent('InstanceStop', {
-		loader: instance.loader,
-		game_version: instance.game_version,
-		source: 'HomeRecentWorld',
-	})
+	playingWorld.value = null
 }
 </script>
 
 <template>
+	<ConfirmDeleteInstanceModal
+		ref="deleteModal"
+		:symlink-target="removalTarget?.symlink_target"
+		@delete="removalTarget && remove(removalTarget.id).catch(handleError)"
+	/>
 	<section
 		class="home-recent-worlds flex min-w-0 min-h-0 h-full flex-col gap-3"
 		:data-size="dashboardSize"
@@ -182,8 +182,11 @@ async function stopInstance(instance: GameInstance) {
 					v-if="item.type === 'world'"
 					:world="item.world"
 					:playing-instance="runningInstanceIds.includes(item.instance.id)"
-					:playing-world="playingWorldKey === worldKey(item.world)"
-					:starting-instance="startingWorldKey === worldKey(item.world)"
+					:playing-world="playingWorld?.key === worldKey(item.world)"
+					:can-delete-instance="!isRequiredManagedInstance(item.instance.id)"
+					:starting-instance="
+						startingWorldKey === worldKey(item.world) || launchState.isStarting(item.instance.id)
+					"
 					:supports-server-quick-play="
 						item.world.type === 'server' &&
 						hasServerQuickPlaySupport(gameVersions, item.instance.game_version)
@@ -214,6 +217,7 @@ async function stopInstance(instance: GameInstance) {
 					:dashboard-density="itemDensity"
 					@play="joinWorld(item.world, item.instance)"
 					@play-instance="playInstance(item.instance)"
+					@delete-instance="confirmRemove(item.instance)"
 					@stop="stopInstance(item.instance)"
 					@refresh="
 						item.world.type === 'server'

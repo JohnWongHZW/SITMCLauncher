@@ -9,8 +9,6 @@
 //! See `docs/launcher-protocol.md` for the contract these types mirror.
 
 use crate::State;
-use crate::event::InstancePayloadType;
-use crate::event::emit::emit_instance;
 use crate::state::InstanceInstallStage;
 use crate::util::fetch::INSECURE_REQWEST_CLIENT;
 use chrono::Utc;
@@ -308,10 +306,7 @@ pub async fn fetch_friends(urls: &[String]) -> crate::Result<FriendsDocument> {
     }))
 }
 
-fn parse_friends(
-    url: &str,
-    body: &str,
-) -> crate::Result<FriendsDocument> {
+fn parse_friends(url: &str, body: &str) -> crate::Result<FriendsDocument> {
     let document: FriendsDocument =
         serde_json::from_str(body).map_err(|error| {
             crate::ErrorKind::InputError(format!(
@@ -414,23 +409,26 @@ pub async fn sync_manifest(
             None => None,
         };
 
-        let action = match (instance_id.as_deref(), applied) {
-            (None, _) => ManagedInstanceActionKind::Create,
-            (Some(_), Some(_)) if linked_stage.is_none() => {
-                ManagedInstanceActionKind::Create
-            }
-            (Some(_), Some(applied))
-                if applied == target
-                    && linked_stage
-                        == Some(InstanceInstallStage::Installed) =>
-            {
-                ManagedInstanceActionKind::Current
-            }
-            (Some(_), _) => ManagedInstanceActionKind::Update,
-        };
+        let (action, resolved_instance_id) =
+            match (instance_id.as_deref(), applied) {
+                (None, _) => (ManagedInstanceActionKind::Create, None),
+                (Some(_), Some(_)) if linked_stage.is_none() => {
+                    (ManagedInstanceActionKind::Create, None)
+                }
+                (Some(_), Some(applied))
+                    if applied == target
+                        && linked_stage
+                            == Some(InstanceInstallStage::Installed) =>
+                {
+                    (ManagedInstanceActionKind::Current, instance_id)
+                }
+                (Some(_), _) => {
+                    (ManagedInstanceActionKind::Update, instance_id)
+                }
+            };
         actions.push(ManagedInstanceAction {
             spec: spec.clone(),
-            instance_id,
+            instance_id: resolved_instance_id,
             applied_revision: applied,
             action,
         });
@@ -439,24 +437,13 @@ pub async fn sync_manifest(
     let declared: HashSet<&str> =
         instances.iter().map(|spec| spec.id.as_str()).collect();
     for row in list_rows(&state).await? {
-        if declared.contains(row.server_instance_id.as_str()) {
+        if row.retired != 0
+            || declared.contains(row.server_instance_id.as_str())
+        {
             continue;
         }
 
-        // The server stopped publishing this instance, so the launcher follows:
-        // the local instance, its files and the record all go. Keeping the entry
-        // would only leave something the player cannot launch and cannot remove.
-        if !row.instance_id.is_empty()
-            && crate::state::get_instance(&row.instance_id, &state.pool)
-                .await?
-                .is_some()
-        {
-            crate::state::remove_instance(&row.instance_id, &state).await?;
-            emit_instance(&row.instance_id, InstancePayloadType::Removed)
-                .await?;
-        }
-
-        delete_row(&state, &row.server_instance_id).await?;
+        retire_instance(&state.pool, &row.server_instance_id, updated).await?;
     }
 
     actions.sort_by(|left, right| {
@@ -494,6 +481,7 @@ pub async fn list_managed_instances()
 pub struct ManagedOwner {
     pub server_instance_id: String,
     pub required: bool,
+    pub retired: bool,
 }
 
 /// Looks up the society instance owning a local instance, if any.
@@ -503,18 +491,42 @@ pub async fn managed_owner(
 ) -> crate::Result<Option<ManagedOwner>> {
     let state = State::get().await?;
 
-    let row = sqlx::query_as::<_, (String, i64)>(
-        "SELECT server_instance_id, required FROM managed_instances
+    let row = sqlx::query_as::<_, (String, i64, i64)>(
+        "SELECT server_instance_id, required, retired FROM managed_instances
          WHERE instance_id = ? LIMIT 1",
     )
     .bind(instance_id)
     .fetch_optional(&state.pool)
     .await?;
 
-    Ok(row.map(|(server_instance_id, required)| ManagedOwner {
-        server_instance_id,
-        required: required != 0,
-    }))
+    Ok(
+        row.map(|(server_instance_id, required, retired)| ManagedOwner {
+            server_instance_id,
+            required: required != 0,
+            retired: retired != 0,
+        }),
+    )
+}
+
+/// Returns the revision a managed slot currently holds on disk.
+///
+/// `None` means the slot is unbound (never installed, or its instance was
+/// deleted), which is why a stale revision may still be retried then.
+#[tracing::instrument]
+pub async fn managed_revision(
+    server_instance_id: &str,
+) -> crate::Result<Option<i64>> {
+    let state = State::get().await?;
+
+    let row = sqlx::query_as::<_, (i64,)>(
+        "SELECT revision FROM managed_instances
+         WHERE server_instance_id = ? AND instance_id != '' LIMIT 1",
+    )
+    .bind(server_instance_id)
+    .fetch_optional(&state.pool)
+    .await?;
+
+    Ok(row.map(|(revision,)| revision))
 }
 
 /// Records that the local instance now holds the given applied revision.
@@ -563,6 +575,22 @@ pub async fn register_instance(
     revision: i64,
 ) -> crate::Result<()> {
     let state = State::get().await?;
+    let mut connection = state.pool.acquire().await?;
+    register_instance_on_connection(
+        server_instance_id,
+        instance_id,
+        revision,
+        &mut connection,
+    )
+    .await
+}
+
+pub(crate) async fn register_instance_on_connection(
+    server_instance_id: &str,
+    instance_id: &str,
+    revision: i64,
+    connection: &mut sqlx::SqliteConnection,
+) -> crate::Result<()> {
     sqlx::query(
         "INSERT INTO managed_instances (
             server_instance_id, instance_id, revision, target_revision, name,
@@ -572,14 +600,15 @@ pub async fn register_instance(
          ON CONFLICT(server_instance_id) DO UPDATE SET
            instance_id = excluded.instance_id,
            revision = excluded.revision,
-           updated = excluded.updated",
+           updated = excluded.updated
+         WHERE excluded.revision >= managed_instances.revision",
     )
     .bind(server_instance_id)
     .bind(instance_id)
     .bind(revision)
     .bind(revision)
     .bind(Utc::now().timestamp())
-    .execute(&state.pool)
+    .execute(connection)
     .await?;
 
     Ok(())
@@ -720,7 +749,8 @@ static MANIFEST_VALIDATORS: std::sync::OnceLock<
     dashmap::DashMap<String, (String, String)>,
 > = std::sync::OnceLock::new();
 
-fn manifest_validators() -> &'static dashmap::DashMap<String, (String, String)> {
+fn manifest_validators() -> &'static dashmap::DashMap<String, (String, String)>
+{
     MANIFEST_VALIDATORS.get_or_init(dashmap::DashMap::new)
 }
 
@@ -738,21 +768,26 @@ async fn fetch_json_body(url: &str) -> crate::Result<String> {
         .await?
     {
         JsonBody::Fresh(body) => Ok(body),
-        JsonBody::NotModified => cached.map(|(_, body)| body).ok_or_else(|| {
-            crate::ErrorKind::HttpError {
-                status: 304,
-                method: "GET".to_string(),
-                url: url.to_string(),
-            }
-            .as_error()
-        }),
+        JsonBody::NotModified => {
+            cached.map(|(_, body)| body).ok_or_else(|| {
+                crate::ErrorKind::HttpError {
+                    status: 304,
+                    method: "GET".to_string(),
+                    url: url.to_string(),
+                }
+                .as_error()
+            })
+        }
         JsonBody::RateLimited { wait } => {
             // One retry, after the wait the server asked for: the manifest is
             // small and the limit resets quickly, so giving up immediately would
             // leave a player without instances for no reason.
             tokio::time::sleep(wait).await;
-            match request_json_body(url, cached.as_ref().map(|(etag, _)| etag.as_str()))
-                .await?
+            match request_json_body(
+                url,
+                cached.as_ref().map(|(etag, _)| etag.as_str()),
+            )
+            .await?
             {
                 JsonBody::Fresh(body) => Ok(body),
                 JsonBody::NotModified => cached
@@ -820,8 +855,7 @@ async fn request_json_body(
 
     let body = response.text().await?;
     if let Some(etag) = etag {
-        manifest_validators()
-            .insert(url.to_string(), (etag, body.clone()));
+        manifest_validators().insert(url.to_string(), (etag, body.clone()));
     }
 
     Ok(JsonBody::Fresh(body))
@@ -946,15 +980,19 @@ async fn store_spec(
     Ok(())
 }
 
-/// Forgets a society instance the server no longer publishes.
-async fn delete_row(
-    state: &State,
+async fn retire_instance(
+    pool: &sqlx::SqlitePool,
     server_instance_id: &str,
+    updated: i64,
 ) -> crate::Result<()> {
-    sqlx::query("DELETE FROM managed_instances WHERE server_instance_id = ?")
-        .bind(server_instance_id)
-        .execute(&state.pool)
-        .await?;
+    sqlx::query(
+        "UPDATE managed_instances SET retired = TRUE, updated = ?
+         WHERE server_instance_id = ? AND retired = FALSE",
+    )
+    .bind(updated)
+    .bind(server_instance_id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -989,6 +1027,36 @@ fn clamp_u16(value: i64) -> u16 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn retiring_keeps_the_instance_binding_and_applied_revision() {
+        let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::query(
+            "CREATE TABLE managed_instances (server_instance_id TEXT PRIMARY KEY,
+             instance_id TEXT, revision INTEGER, retired INTEGER, updated INTEGER)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO managed_instances VALUES ('club', 'local', 7, 0, 0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        retire_instance(&pool, "club", 1).await.unwrap();
+        retire_instance(&pool, "club", 2).await.unwrap();
+
+        let row: (String, i64, i64, i64) = sqlx::query_as(
+            "SELECT instance_id, revision, retired, updated FROM managed_instances
+             WHERE server_instance_id = 'club'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(row, ("local".to_string(), 7, 1, 1));
+    }
 
     #[test]
     fn accepts_the_supported_manifest_schema() {
@@ -1052,14 +1120,14 @@ mod tests {
             }]
         }"#;
 
-        let manifest =
-            parse_manifest("https://example.invalid/manifest", body)
-                .expect("a featured entry is part of the contract");
+        let manifest = parse_manifest("https://example.invalid/manifest", body)
+            .expect("a featured entry is part of the contract");
         let featured = &manifest.instances[0];
 
         assert_eq!(featured.id, "ysumc:skyexploer");
         assert_eq!(featured.sort, -1);
-        validate_managed_spec(featured).expect("the featured entry is installable");
+        validate_managed_spec(featured)
+            .expect("the featured entry is installable");
     }
 
     #[test]
@@ -1112,8 +1180,9 @@ mod tests {
             }]
         }"#;
 
-        let document = parse_friends("https://skin.sitmc.club/api/launcher/friends", body)
-            .expect("the served document parses");
+        let document =
+            parse_friends("https://skin.sitmc.club/api/launcher/friends", body)
+                .expect("the served document parses");
 
         assert_eq!(document.sites.len(), 1);
         let site = &document.sites[0];
@@ -1121,7 +1190,10 @@ mod tests {
         assert_eq!(site.instances.len(), 2);
 
         let installable = &site.instances[0];
-        assert_eq!(installable.pack.as_ref().map(|pack| pack.kind.as_str()), Some("mrpack"));
+        assert_eq!(
+            installable.pack.as_ref().map(|pack| pack.kind.as_str()),
+            Some("mrpack")
+        );
         assert_eq!(installable.revision, Some(3));
         assert_eq!(
             installable

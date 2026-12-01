@@ -2,13 +2,11 @@ use super::{FriendPayload, LoadingBarId};
 use crate::event::{
     CommandPayload, EventError, InstanceBulkUpdateProgressPayload,
     InstancePayloadType, LoadingBar, LoadingBarType, ProcessPayloadType,
-    ServerPayloadType,
 };
 #[cfg(feature = "tauri")]
 use crate::event::{
     CredentialsExpiredPayload, InstancePayload, JavaDiscoveryPayload,
-    LoadingPayload, LogShareAiEventPayload, ProcessPayload, ServerPayload,
-    WarningPayload,
+    LoadingPayload, LogShareAiEventPayload, ProcessPayload, WarningPayload,
 };
 use futures::prelude::*;
 use serde_json::Value;
@@ -342,29 +340,6 @@ pub async fn emit_instance(
                 "instance",
                 InstancePayload {
                     instance_id: instance_id.to_string(),
-                    event,
-                },
-            )
-            .map_err(EventError::from)?;
-    }
-    Ok(())
-}
-
-// emit_server(server_id, event)
-#[allow(unused_variables)]
-pub async fn emit_server(
-    server_id: &str,
-    event: ServerPayloadType,
-) -> crate::Result<()> {
-    #[cfg(feature = "tauri")]
-    {
-        let event_state = crate::EventState::get()?;
-        event_state
-            .app
-            .emit(
-                "server",
-                ServerPayload {
-                    server_id: server_id.to_string(),
                     event,
                 },
             )

@@ -11,7 +11,6 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { nextTick, ref } from 'vue'
 
-import StudioEditor from '@/components/instance/studio/StudioEditor.vue'
 import { set_command_history } from '@/helpers/instance'
 import { commandHistoryQueryOptions, syncedOptionsKeys } from '@/helpers/synced-options'
 
@@ -71,11 +70,14 @@ defineExpose({ show })
 		max-width="700px"
 		width="700px"
 	>
-		<StudioEditor
-			v-model:content="commandHistory"
-			file-path="command_history.txt"
-			language="plaintext"
-			class="h-[420px] text-sm"
+		<textarea
+			v-model="commandHistory"
+			:aria-label="formatMessage(messages.commandHistoryEditorTitle)"
+			:readonly="saveMutation.isPending.value"
+			spellcheck="false"
+			class="block h-[min(420px,50vh)] w-full resize-y bg-surface-2 p-4 font-mono text-sm text-contrast"
+			@keydown.ctrl.s.prevent="saveCommandHistory"
+			@keydown.meta.s.prevent="saveCommandHistory"
 		/>
 		<template #actions>
 			<div class="flex justify-end gap-2">

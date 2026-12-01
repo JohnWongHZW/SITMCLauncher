@@ -1009,3 +1009,440 @@ pub async fn save_storage_cache(tree: &StorageTree) -> crate::Result<()> {
     fs::rename(&temp_path, &path).await?;
     Ok(())
 }
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReclaimableStorageSummary {
+    pub total_bytes: u64,
+    pub file_count: u64,
+    pub server_pack_bytes: u64,
+    pub server_pack_files: u64,
+    pub stray_file_count: u64,
+    pub affected_instances: u64,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageCleanupResult {
+    pub freed_bytes: u64,
+    pub deleted_files: u64,
+    pub skipped_running_instances: u64,
+}
+
+#[derive(Deserialize)]
+struct MinecraftDownloadLogEntry {
+    id: uuid::Uuid,
+    url: String,
+    time: String,
+    hash: String,
+    file: MinecraftDownloadLogFile,
+}
+
+#[derive(Deserialize)]
+struct MinecraftDownloadLogFile {
+    name: String,
+    size: u64,
+}
+
+#[derive(Default)]
+struct InstanceReclaimPlan {
+    obsolete_server_packs: Vec<(PathBuf, u64)>,
+    stray_quick_play_path: Option<(PathBuf, u64)>,
+}
+
+fn normalize_server_pack_group_key(raw_url: &str) -> Option<url::Url> {
+    let mut url = url::Url::parse(raw_url).ok()?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return None;
+    }
+    url.set_fragment(None);
+    // This endpoint rotates a signed token for the same resource pack.
+    // Other query parameters can identify an entirely different pack.
+    if url.host_str() == Some("web1.sitmc.club")
+        && url.path() == "/download/default"
+    {
+        let query = url.query().map(|query| {
+            query
+                .split('&')
+                .filter(|pair| {
+                    pair.split_once('=').map(|(key, _)| key) != Some("token")
+                })
+                .collect::<Vec<_>>()
+                .join("&")
+        });
+        url.set_query(query.as_deref().filter(|query| !query.is_empty()));
+    }
+    Some(url)
+}
+
+async fn local_directory(path: &Path) -> bool {
+    fs::symlink_metadata(path).await.is_ok_and(|meta| {
+        meta.is_dir() && !crate::util::io::is_symlink_or_reparse(&meta)
+    })
+}
+
+async fn local_file_size(path: &Path) -> Option<u64> {
+    let meta = fs::symlink_metadata(path).await.ok()?;
+    (meta.is_file() && !crate::util::io::is_symlink_or_reparse(&meta))
+        .then_some(meta.len())
+}
+
+async fn cached_pack_path(
+    downloads_dir: &Path,
+    entry: &MinecraftDownloadLogEntry,
+) -> Option<PathBuf> {
+    let (directory, name) = entry.file.name.split_once(['/', '\\'])?;
+    if uuid::Uuid::parse_str(directory).ok()? != entry.id
+        || directory.len() != 36
+        || name.len() != 40
+        || !name.bytes().all(|byte| byte.is_ascii_hexdigit())
+        || !entry.hash.eq_ignore_ascii_case(name)
+    {
+        return None;
+    }
+    let directory = downloads_dir.join(directory);
+    if !local_directory(&directory).await {
+        return None;
+    }
+    let path = directory.join(name);
+    (local_file_size(&path).await? == entry.file.size).then_some(path)
+}
+
+async fn plan_instance_reclaimable_cleanup(
+    instance_dir: &Path,
+) -> InstanceReclaimPlan {
+    if !local_directory(instance_dir).await {
+        return InstanceReclaimPlan::default();
+    }
+
+    let stray = instance_dir.join("${quickPlayPath}");
+    let mut plan = InstanceReclaimPlan {
+        stray_quick_play_path: local_file_size(&stray)
+            .await
+            .map(|size| (stray, size)),
+        ..Default::default()
+    };
+    let downloads = instance_dir.join("downloads");
+    if !local_directory(&downloads).await {
+        return plan;
+    }
+    let log_path = downloads.join("log.json");
+    if local_file_size(&log_path).await.is_none() {
+        return plan;
+    }
+    let Ok(raw_log) = fs::read_to_string(&log_path).await else {
+        return plan;
+    };
+
+    let mut entries = Vec::new();
+    let mut latest = std::collections::HashMap::new();
+    let mut protected = HashSet::new();
+    for line in raw_log.lines() {
+        let Ok(entry) = serde_json::from_str::<MinecraftDownloadLogEntry>(line)
+        else {
+            continue;
+        };
+        let Some(path) = cached_pack_path(&downloads, &entry).await else {
+            continue;
+        };
+        let (Some(group), Ok(time)) = (
+            normalize_server_pack_group_key(&entry.url),
+            DateTime::parse_from_rfc3339(&entry.time),
+        ) else {
+            protected.insert(path);
+            continue;
+        };
+        latest
+            .entry(group.clone())
+            .and_modify(|previous| *previous = time.max(*previous))
+            .or_insert(time);
+        entries.push((group, time, path, entry.file.size));
+    }
+
+    for (group, time, path, _) in &entries {
+        if *time == latest[group] {
+            protected.insert(path.clone());
+        }
+    }
+    for (_, _, path, size) in entries {
+        if protected.insert(path.clone()) {
+            plan.obsolete_server_packs.push((path, size));
+        }
+    }
+    plan
+}
+
+async fn owned_reclaim_profiles(
+    directories: &DirectoryInfo,
+) -> crate::Result<Vec<(String, PathBuf)>> {
+    use crate::launcher::instance_runtime::InstanceRuntimeAdapter;
+
+    let profiles = directories.instances_dir();
+    if !local_directory(&profiles).await {
+        return Ok(Vec::new());
+    }
+    let mut owned = Vec::new();
+    let mut external = Vec::new();
+    for metadata in crate::api::instance::list().await? {
+        let instance = metadata.instance;
+        let mut components = Path::new(&instance.path).components();
+        if !instance.is_direct_linked()
+            && instance.game_dir_override.is_none()
+            && instance.symlink_target.is_none()
+            && matches!(
+                components.next(),
+                Some(std::path::Component::Normal(_))
+            )
+            && components.next().is_none()
+        {
+            let path = profiles.join(&instance.path);
+            if local_directory(&path).await {
+                owned.push((instance.id, path));
+            }
+        } else if let Ok(adapter) =
+            InstanceRuntimeAdapter::for_instance(&instance, directories)
+            && let Ok(path) = fs::canonicalize(adapter.game_dir()).await
+        {
+            external.push(path);
+        }
+    }
+
+    let mut result = Vec::new();
+    for (id, path) in owned {
+        if let Ok(resolved) = fs::canonicalize(&path).await
+            && !external.iter().any(|dir| {
+                resolved.starts_with(dir) || dir.starts_with(&resolved)
+            })
+        {
+            result.push((id, path));
+        }
+    }
+    Ok(result)
+}
+
+pub async fn scan_reclaimable_storage()
+-> crate::Result<ReclaimableStorageSummary> {
+    let directories = dirs()?;
+    let mut summary = ReclaimableStorageSummary::default();
+
+    for (_, instance_dir) in owned_reclaim_profiles(&directories).await? {
+        let plan = plan_instance_reclaimable_cleanup(&instance_dir).await;
+        let mut instance_affected = false;
+
+        for (_, size) in &plan.obsolete_server_packs {
+            summary.server_pack_bytes =
+                summary.server_pack_bytes.saturating_add(*size);
+            summary.server_pack_files =
+                summary.server_pack_files.saturating_add(1);
+            summary.total_bytes = summary.total_bytes.saturating_add(*size);
+            summary.file_count = summary.file_count.saturating_add(1);
+            instance_affected = true;
+        }
+        if let Some((_, size)) = &plan.stray_quick_play_path {
+            summary.stray_file_count =
+                summary.stray_file_count.saturating_add(1);
+            summary.total_bytes = summary.total_bytes.saturating_add(*size);
+            summary.file_count = summary.file_count.saturating_add(1);
+            instance_affected = true;
+        }
+        if instance_affected {
+            summary.affected_instances =
+                summary.affected_instances.saturating_add(1);
+        }
+    }
+
+    Ok(summary)
+}
+
+async fn apply_instance_reclaim_plan(plan: InstanceReclaimPlan) -> (u64, u64) {
+    let mut freed_bytes = 0u64;
+    let mut deleted_files = 0u64;
+    // Leave Minecraft's journal intact. Entries for absent files are skipped
+    // on future scans, and Minecraft retains its own download history.
+    for (path, size) in plan.obsolete_server_packs {
+        match fs::remove_file(&path).await {
+            Ok(()) => {
+                freed_bytes = freed_bytes.saturating_add(size);
+                deleted_files = deleted_files.saturating_add(1);
+                if let Some(parent) = path.parent() {
+                    let _ = fs::remove_dir(parent).await;
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, "Failed to remove obsolete server resource pack cache file");
+            }
+        }
+    }
+
+    if let Some((path, size)) = plan.stray_quick_play_path {
+        if fs::remove_file(&path).await.is_ok() {
+            freed_bytes = freed_bytes.saturating_add(size);
+            deleted_files = deleted_files.saturating_add(1);
+        }
+    }
+
+    (freed_bytes, deleted_files)
+}
+
+pub async fn cleanup_reclaimable_storage() -> crate::Result<StorageCleanupResult>
+{
+    let directories = dirs()?;
+    let state = crate::State::get().await?;
+    let mut result = StorageCleanupResult::default();
+    for (id, instance_dir) in owned_reclaim_profiles(&directories).await? {
+        let Ok(_guard) = state.process_manager.begin_instance_launch(&id)
+        else {
+            result.skipped_running_instances =
+                result.skipped_running_instances.saturating_add(1);
+            continue;
+        };
+        let plan = plan_instance_reclaimable_cleanup(&instance_dir).await;
+        let (freed, deleted) = apply_instance_reclaim_plan(plan).await;
+        result.freed_bytes = result.freed_bytes.saturating_add(freed);
+        result.deleted_files = result.deleted_files.saturating_add(deleted);
+    }
+
+    if result.deleted_files > 0 {
+        let _ = fs::remove_file(storage_cache_path(&directories)).await;
+    }
+
+    Ok(result)
+}
+
+#[cfg(test)]
+mod reclaim_tests {
+    use super::*;
+
+    fn write_pack(
+        downloads: &Path,
+        digest: char,
+        url: &str,
+        time: &str,
+    ) -> (PathBuf, serde_json::Value) {
+        let id = uuid::Uuid::new_v4();
+        let hash = digest.to_string().repeat(40);
+        let dir = downloads.join(id.to_string());
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(&hash);
+        std::fs::write(&path, b"pack").unwrap();
+        let log = serde_json::json!({
+            "id": id, "url": url, "time": time, "hash": hash,
+            "file": { "name": format!("{id}\\{hash}"), "size": 4 }
+        });
+        (path, log)
+    }
+
+    #[tokio::test]
+    async fn server_pack_cleanup_preserves_variants_ties_and_minecrafts_journal()
+     {
+        let root = tempfile::tempdir().unwrap();
+        let downloads = root.path().join("downloads");
+        let older = "2026-10-23T14:45:14Z";
+        let newer = "2026-11-27T15:48:33Z";
+        let (old, old_log) = write_pack(
+            &downloads,
+            'a',
+            "http://web1.sitmc.club:20000/download/default?token=old&edition=survival",
+            older,
+        );
+        let (new, new_log) = write_pack(
+            &downloads,
+            'b',
+            "http://web1.sitmc.club:20000/download/default?edition=survival&token=new",
+            newer,
+        );
+        let (tie, tie_log) = write_pack(
+            &downloads,
+            'c',
+            "http://web1.sitmc.club:20000/download/default?edition=survival&token=tie",
+            newer,
+        );
+        let (variant, variant_log) = write_pack(
+            &downloads,
+            'd',
+            "http://web1.sitmc.club:20000/download/default?edition=creative&token=other",
+            older,
+        );
+        let (other, other_log) = write_pack(
+            &downloads,
+            'e',
+            "https://other.example.com/pack.zip?token=1",
+            older,
+        );
+        let (other_variant, other_variant_log) = write_pack(
+            &downloads,
+            'f',
+            "https://other.example.com/pack.zip?token=2",
+            newer,
+        );
+        let (invalid, mut invalid_log) = write_pack(
+            &downloads,
+            '0',
+            "http://web1.sitmc.club:20000/download/default?edition=survival",
+            older,
+        );
+        invalid_log["file"]["size"] = 8.into();
+        let stray = root.path().join("${quickPlayPath}");
+        std::fs::write(&stray, b"[]").unwrap();
+        let log = [
+            old_log,
+            new_log,
+            tie_log,
+            variant_log,
+            other_log,
+            other_variant_log,
+            invalid_log,
+        ]
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+        let journal = downloads.join("log.json");
+        std::fs::write(&journal, &log).unwrap();
+
+        let plan = plan_instance_reclaimable_cleanup(root.path()).await;
+        assert_eq!(plan.obsolete_server_packs, vec![(old.clone(), 4)]);
+        assert_eq!(apply_instance_reclaim_plan(plan).await, (6, 2));
+        assert!(!old.exists() && !stray.exists());
+        assert!(new.exists() && tie.exists() && variant.exists());
+        assert!(other.exists() && other_variant.exists() && invalid.exists());
+        assert_eq!(std::fs::read_to_string(journal).unwrap(), log);
+        assert!(
+            plan_instance_reclaimable_cleanup(root.path())
+                .await
+                .obsolete_server_packs
+                .is_empty()
+        );
+    }
+
+    #[tokio::test]
+    async fn server_pack_scan_leaves_redirected_cache_directories_alone() {
+        let profile = tempfile::tempdir().unwrap();
+        let target = tempfile::tempdir().unwrap();
+        let downloads = profile.path().join("downloads");
+        #[cfg(windows)]
+        junction::create(target.path(), &downloads).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target.path(), &downloads).unwrap();
+        let (old, old_log) = write_pack(
+            target.path(),
+            'a',
+            "https://other.example.com/pack.zip",
+            "2026-01-01T00:00:00Z",
+        );
+        let (_, new_log) = write_pack(
+            target.path(),
+            'b',
+            "https://other.example.com/pack.zip",
+            "2026-01-02T00:00:00Z",
+        );
+        std::fs::write(
+            target.path().join("log.json"),
+            format!("{old_log}\n{new_log}"),
+        )
+        .unwrap();
+        let plan = plan_instance_reclaimable_cleanup(profile.path()).await;
+        assert_eq!(apply_instance_reclaim_plan(plan).await, (0, 0));
+        assert!(old.exists());
+    }
+}

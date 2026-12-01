@@ -14,7 +14,7 @@
 
 ---
 
-**SITMC 启动器**（SITMCL）是社团基于开源项目 [Modrinth App](https://github.com/modrinth/code) 二次开发的 Minecraft Java 版启动器，免费、开源、无广告。登录社团账号后，社团服务器发布的实例会自动安装并在版本更新时自动同步。
+**SITMC 启动器**（SITMCL）是社团基于开源项目 [Modrinth App](https://github.com/modrinth/code) 二次开发的 Minecraft Java 版启动器，免费、开源、无广告。登录社团账号后，首页会显示社团发布的服务器实例。按需实例由玩家选择下载，启动器会同步已安装实例的版本。
 
 目前只提供 **Windows 10 / 11（x64）** 版本。
 
@@ -24,7 +24,7 @@
 2. **安装**：双击运行安装包。Windows Defender 可能提示「已保护你的电脑」，点「更多信息」→「仍要运行」即可。
 3. **登录**：启动后点「使用 SIT-Minecraft 账户登录」，浏览器会打开授权页面。校内同学可直接用 **Eduroam**（学号 + 信息门户 OA 密码）登录。
 4. **创建角色**：首次登录会提示创建角色，这里填的就是你的游戏 ID（英文、数字、下划线）。
-5. **进服**：在首页选择要玩的实例，点「Play」。缺失的游戏文件和整合包会自动下载。
+5. 在首页选择要玩的实例，首次点「下载」，安装完成后点「开始游戏」进服。
 
 还没有账号？请先阅读[隐私政策](https://www.sitmc.club/privacy)，再到[用户中心](https://skin.sitmc.club)注册。
 校外玩家可以通过 [MUA 用户中心](https://skin.mualliance.ltd/) 使用教育邮箱等方式完成认证。

@@ -8,6 +8,7 @@ import {
 	useVIntl,
 } from '@modrinth/ui'
 import { getVersion } from '@tauri-apps/api/app'
+import { invoke } from '@tauri-apps/api/core'
 import { platform as getOsPlatform, version as getOsVersion } from '@tauri-apps/plugin-os'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -31,6 +32,8 @@ import { get, set } from '@/helpers/settings'
 import { injectAppUpdateDownloadProgress } from '@/providers/download-progress'
 import { useTheming } from '@/store/state'
 
+import { describeOsVersion } from './os-version'
+
 interface SettingsSearchResult {
 	category: SettingsCategory
 	entry?: SettingsSearchEntry
@@ -43,9 +46,15 @@ const route = useRoute()
 const { formatMessage } = useVIntl()
 const { progress, version: downloadingVersion } = injectAppUpdateDownloadProgress()
 
-const [version, loadedSettings] = await Promise.all([getVersion(), get()])
 const osPlatform = getOsPlatform()
-const osVersion = getOsVersion()
+const [version, loadedSettings, isWindowsWorkstation] = await Promise.all([
+	getVersion(),
+	get(),
+	osPlatform === 'windows'
+		? invoke<boolean>('plugin:utils|is_windows_workstation').catch(() => false)
+		: false,
+])
+const system = describeOsVersion(osPlatform, getOsVersion(), isWindowsWorkstation)
 const settings = ref(loadedSettings)
 const devModeCounter = ref(0)
 const searchQuery = ref('')
@@ -56,7 +65,6 @@ const searchHighlightTarget = ref<HTMLElement | null>(null)
 const expandedGroups = ref<Record<string, boolean>>({
 	launcher: true,
 	game: true,
-	'data-privacy': true,
 	support: true,
 	developer: false,
 })
@@ -144,6 +152,10 @@ const messages = defineMessages({
 	downloading: {
 		id: 'app.settings.downloading',
 		defaultMessage: 'Downloading v{version}',
+	},
+	platformBuild: {
+		id: 'app.settings.platform-build',
+		defaultMessage: '{platform} Build {build}',
 	},
 	developerModeEnabled: {
 		id: 'app.settings.developer-mode-enabled',
@@ -316,9 +328,11 @@ function flashSearchTarget(target: HTMLElement) {
 	}, 1800)
 }
 
-function platformName() {
-	return osPlatform === 'macos' ? 'macOS' : osPlatform.charAt(0).toUpperCase() + osPlatform.slice(1)
-}
+const systemLabel = computed(() =>
+	system.build
+		? formatMessage(messages.platformBuild, { platform: system.platformName, build: system.build })
+		: [system.platformName, system.version].filter(Boolean).join(' '),
+)
 
 const pageTitle: MessageDescriptor = settingsPageTitle
 </script>
@@ -423,7 +437,7 @@ const pageTitle: MessageDescriptor = settingsPageTitle
 							:aria-expanded="expandedGroups[group.id]"
 							@click="toggleGroup(group.id)"
 						>
-							<component :is="group.icon" class="size-3.5 shrink-0" />
+							<component :is="group.icon" class="size-3.5 shrink-0" aria-hidden="true" />
 							<span class="truncate">{{ formatMessage(group.name) }}</span>
 							<ChevronDownIcon
 								class="ml-auto size-3.5 shrink-0 transition-transform"
@@ -435,12 +449,11 @@ const pageTitle: MessageDescriptor = settingsPageTitle
 								v-for="category in group.categories"
 								:key="category.id"
 								type="button"
-								:data-onboarding-id="category.onboardingId"
 								class="settings-category-button hover:bg-surface-3 hover:text-contrast"
 								:class="{ 'is-active': activeCategory?.id === category.id }"
 								@click="selectCategory(category.id)"
 							>
-								<component :is="category.icon" class="size-4 shrink-0" />
+								<component :is="category.icon" class="size-4 shrink-0" aria-hidden="true" />
 								<span class="truncate">{{ categoryName(category) }}</span>
 							</button>
 						</div>
@@ -468,7 +481,7 @@ const pageTitle: MessageDescriptor = settingsPageTitle
 						</button>
 						<div class="settings-footer-version min-w-0">
 							<p class="m-0 break-words">{{ AxolotlBrandConfig.productName }} {{ version }}</p>
-							<p class="m-0 truncate">{{ platformName() }} {{ osVersion }}</p>
+							<p class="m-0 truncate">{{ systemLabel }}</p>
 						</div>
 					</div>
 				</footer>
@@ -477,7 +490,11 @@ const pageTitle: MessageDescriptor = settingsPageTitle
 			<section class="settings-content" :aria-label="formatMessage(pageTitle)">
 				<Transition name="settings-content-header" mode="out-in">
 					<header :key="activeCategory?.id ?? 'settings'" class="settings-content-header">
-						<component :is="activeCategory?.icon" class="size-5 text-secondary" />
+						<component
+							:is="activeCategory?.icon"
+							class="size-5 text-secondary"
+							aria-hidden="true"
+						/>
 						<h1 class="m-0 text-xl font-semibold text-contrast">
 							{{ activeCategory ? categoryName(activeCategory) : formatMessage(pageTitle) }}
 						</h1>
@@ -621,7 +638,6 @@ const pageTitle: MessageDescriptor = settingsPageTitle
 		background-color 120ms ease,
 		color 120ms ease;
 	align-items: center;
-	gap: 0.625rem;
 	min-height: 2.25rem;
 	gap: var(--gap-sm);
 	padding: 0 var(--gap-sm);

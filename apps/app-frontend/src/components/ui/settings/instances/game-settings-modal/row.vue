@@ -12,7 +12,6 @@ import {
 	useVIntl,
 } from '@modrinth/ui'
 import { computed, ref } from 'vue'
-import { type RouteLocationRaw, RouterLink } from 'vue-router'
 
 import type {
 	EditableGameSetting,
@@ -46,20 +45,17 @@ const props = withDefaults(
 		keybindConflicts?: string[]
 		disabled?: boolean
 		showSyncToggle?: boolean
-		sourceNavigationDisabled?: boolean
 	}>(),
 	{
 		keybindConflicts: () => [],
 		disabled: false,
 		showSyncToggle: true,
-		sourceNavigationDisabled: false,
 	},
 )
 
 const emit = defineEmits<{
 	'update:sync-enabled': [enabled: boolean]
 	'update:canonical-value': [value: GameOptionCanonicalValue | null]
-	'open-source': [location: RouteLocationRaw]
 }>()
 
 const { formatMessage } = useVIntl()
@@ -112,17 +108,6 @@ const settingDescription = computed(() =>
 const settingSource = computed(() =>
 	props.setting.kind === 'external' ? props.localeLabel?.source : undefined,
 )
-const sourceLocation = computed<RouteLocationRaw>(() => {
-	const source = settingSource.value
-	if (source?.project) {
-		return { path: `/project/${source.project.id}` }
-	}
-	return {
-		name: 'InstanceContent',
-		params: { id: source?.instance_id },
-		query: { highlight: source?.file_path },
-	}
-})
 const valueText = computed(() => canonicalValueText(props.setting))
 const languageOptions = computed<ComboboxOption<string>[]>(() => {
 	const value = valueText.value
@@ -261,25 +246,18 @@ function updateValue(value: string | number | boolean | undefined) {
 					<UnknownIcon class="size-4" aria-hidden="true" />
 				</span>
 			</div>
-			<RouterLink v-if="settingSource" v-slot="{ href }" :to="sourceLocation" custom>
-				<a
-					:href="sourceNavigationDisabled ? undefined : href"
-					:aria-disabled="sourceNavigationDisabled || undefined"
-					class="mt-2 inline-flex max-w-full items-center gap-1.5 text-primary"
-					:class="sourceNavigationDisabled ? 'cursor-default' : 'hover:underline'"
-					@click.prevent="!sourceNavigationDisabled && emit('open-source', sourceLocation)"
-				>
-					<Avatar
-						v-if="settingSource.project"
-						:src="settingSource.project.icon_url"
-						size="1.25rem"
-						no-shadow
-					/>
-					<span class="truncate">{{
-						settingSource.project?.title ?? settingSource.file_name
-					}}</span>
-				</a>
-			</RouterLink>
+			<div
+				v-if="settingSource"
+				class="mt-2 inline-flex max-w-full items-center gap-1.5 text-primary"
+			>
+				<Avatar
+					v-if="settingSource.project"
+					:src="settingSource.project.icon_url"
+					size="1.25rem"
+					no-shadow
+				/>
+				<span class="truncate">{{ settingSource.project?.title ?? settingSource.file_name }}</span>
+			</div>
 			<p v-else-if="settingDescription" class="m-0 mt-0.5 text-primary">
 				{{ settingDescription }}
 			</p>

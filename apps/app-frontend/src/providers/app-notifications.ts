@@ -46,7 +46,9 @@ export class AppNotificationManager extends AbstractWebNotificationManager {
 	}
 
 	protected clearAllNotificationsFromStorage(): void {
-		const keys = this.state.value.map((notification) => this.key(notification))
+		const keys = this.state.value
+			.filter((notification) => !notification.transient)
+			.map((notification) => this.key(notification))
 		this.state.value.splice(0)
 		this.dismissed.clearedAt = Date.now()
 		this.dismissed.keys = [...new Set([...this.dismissed.keys, ...keys])]
@@ -85,6 +87,7 @@ export class AppNotificationManager extends AbstractWebNotificationManager {
 	}
 
 	private isDismissed(notification: WebNotification): boolean {
+		if (notification.transient) return false
 		return (
 			(notification.createdAt ?? Date.now()) <= this.dismissed.clearedAt ||
 			this.dismissed.keys.includes(this.key(notification))
@@ -93,7 +96,7 @@ export class AppNotificationManager extends AbstractWebNotificationManager {
 
 	public override removeNotification(id: string | number): WebNotification | undefined {
 		const notification = super.removeNotification(id)
-		if (notification) {
+		if (notification && !notification.transient) {
 			this.dismissed.keys = [...new Set([...this.dismissed.keys, this.key(notification)])]
 			this.saveDismissed()
 		}

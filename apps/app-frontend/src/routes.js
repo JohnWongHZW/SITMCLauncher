@@ -1,11 +1,10 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
 /**
- * Configures application routing. Add page to pages/index and then add to route table here.
+ * Configures application routing with lazy page imports.
  *
  * This launcher only serves the login, update, and launch surfaces: content
  * browsing, user-created instances, and the Lab tools are unrouted on purpose.
- * Their pages stay on disk so they can be re-registered later.
  */
 export default new createRouter({
 	history: createWebHistory(),
@@ -16,7 +15,6 @@ export default new createRouter({
 			component: () => import('@/pages/Index.vue'),
 			meta: {
 				breadcrumb: [{ name: 'Home' }],
-				discordActivity: 'Idling...',
 			},
 		},
 		{
@@ -65,7 +63,6 @@ export default new createRouter({
 			component: () => import('@/pages/Downloads.vue'),
 			meta: {
 				breadcrumb: [{ name: 'Downloads' }],
-				discordActivity: 'Idling...',
 			},
 		},
 		{
@@ -74,7 +71,6 @@ export default new createRouter({
 			component: () => import('@/pages/Settings.vue'),
 			meta: {
 				breadcrumb: [{ name: 'Settings' }],
-				discordActivity: 'Idling...',
 			},
 		},
 		{
@@ -97,7 +93,6 @@ export default new createRouter({
 			component: () => import('@/pages/library/Index.vue'),
 			meta: {
 				breadcrumb: [{ name: 'Library' }],
-				discordActivity: 'Browsing instances...',
 				pageTransitionGroup: 'library',
 			},
 			children: [
@@ -109,12 +104,25 @@ export default new createRouter({
 			],
 		},
 		{
+			path: '/instance/:id/worlds',
+			redirect: (route) => ({
+				name: 'Worlds',
+				query: { ...route.query, instance: route.params.id },
+			}),
+		},
+		{
+			path: '/instance/:id/screenshots',
+			redirect: (route) => ({
+				name: 'Screenshots',
+				query: { ...route.query, instance: route.params.id },
+			}),
+		},
+		{
 			path: '/instance/:id',
 			name: 'Instance',
 			component: () => import('@/pages/instance/Index.vue'),
 			props: true,
 			meta: {
-				discordActivity: 'Browsing instances...',
 				pageTransitionGroup: 'instance',
 			},
 			children: [
@@ -137,6 +145,11 @@ export default new createRouter({
 					},
 				},
 			],
+		},
+		{
+			path: '/:pathMatch(.*)*',
+			name: 'NotFound',
+			redirect: '/',
 		},
 	],
 	linkActiveClass: 'router-link-active',

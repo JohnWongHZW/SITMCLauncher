@@ -1,6 +1,7 @@
 import { I18N_INJECTION_KEY, type I18nContext } from '@modrinth/ui'
 import type { App } from 'vue'
 
+import { resolveAppLocale } from '@/helpers/app-locale'
 import i18n from '@/i18n.config'
 
 export default {
@@ -13,7 +14,7 @@ export default {
 			locale: i18n.global.locale,
 			t: (key, values) => i18n.global.t(key, values ?? {}) as string,
 			setLocale: (newLocale) => {
-				i18n.global.locale.value = newLocale
+				i18n.global.locale.value = resolveAppLocale([newLocale])
 			},
 		}
 

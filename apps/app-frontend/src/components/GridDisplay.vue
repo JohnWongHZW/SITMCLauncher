@@ -10,7 +10,6 @@ import {
 	MoreVerticalIcon,
 	PinIcon,
 	PlayIcon,
-	PlusIcon,
 	SearchIcon,
 	SortAscIcon,
 	SortDescIcon,
@@ -45,7 +44,7 @@ import {
 	getLastLibraryDisplayMode,
 	setLastLibraryDisplayMode,
 } from '@/helpers/library-display-mode'
-import { isManagedInstance } from '@/helpers/managed'
+import { isRequiredManagedInstance } from '@/helpers/managed'
 
 const { handleError } = injectNotificationManager()
 
@@ -55,7 +54,6 @@ const messages = defineMessages({
 	search: { id: 'app.instances.search', defaultMessage: 'Search' },
 	select: { id: 'app.instances.select', defaultMessage: 'Select...' },
 	groupBy: { id: 'app.instances.group-by', defaultMessage: 'Group by' },
-	addContent: { id: 'app.instances.add-content', defaultMessage: 'Add content' },
 	createInstance: {
 		id: 'app.library.create-instance',
 		defaultMessage: 'Create new instance',
@@ -207,10 +205,13 @@ function toggleSortDirection() {
 
 async function deleteInstance() {
 	if (currentDeleteInstance.value) {
-		instanceComponents.value = instanceComponents.value.filter(
-			(x) => x.instance.id !== currentDeleteInstance.value.id,
-		)
-		await remove(currentDeleteInstance.value.id).catch(handleError)
+		const id = currentDeleteInstance.value.id
+		try {
+			await remove(id)
+			instanceComponents.value = instanceComponents.value.filter((item) => item.instance.id !== id)
+		} catch (error) {
+			handleError(error)
+		}
 	}
 	batchDeleteCount.value = 0
 }
@@ -222,8 +223,6 @@ async function duplicateInstance(p) {
 const handleRightClick = (event, instanceId) => {
 	const item = instanceComponents.value.find((x) => x.instance.id === instanceId)
 	const baseOptions = [
-		{ name: 'add_content' },
-		{ type: 'divider' },
 		{ name: 'edit' },
 		{ name: 'duplicate' },
 		{ name: item.instance.pinned_at ? 'unpin' : 'pin' },
@@ -231,7 +230,7 @@ const handleRightClick = (event, instanceId) => {
 		{ name: 'copy' },
 		// A managed instance belongs to the society server catalog; offering to
 		// delete it would only produce a failure the player cannot act on.
-		...(isManagedInstance(item.instance.id)
+		...(isRequiredManagedInstance(item.instance.id)
 			? []
 			: [
 					{ type: 'divider' },
@@ -270,9 +269,6 @@ const handleOptionsClick = async (args) => {
 			break
 		case 'stop':
 			args.item.stop(null, 'InstanceGridContextMenu')
-			break
-		case 'add_content':
-			await args.item.addContent()
 			break
 		case 'edit':
 			await args.item.seeInstance()
@@ -371,7 +367,7 @@ const batchDeleteConfirmModal = ref(null)
 
 /** Selected instances the player is actually allowed to delete. */
 const deletableSelectedIds = computed(() =>
-	[...selectedInstanceIds.value].filter((id) => !isManagedInstance(id)),
+	[...selectedInstanceIds.value].filter((id) => !isRequiredManagedInstance(id)),
 )
 
 function openBatchDelete() {
@@ -634,7 +630,6 @@ function onBatchEditApplied() {
 	<ContextMenu ref="instanceOptions" @option-clicked="handleOptionsClick">
 		<template #play> <PlayIcon /> {{ formatMessage(commonMessages.playButton) }} </template>
 		<template #stop> <StopCircleIcon /> {{ formatMessage(commonMessages.stopButton) }} </template>
-		<template #add_content> <PlusIcon /> {{ formatMessage(messages.addContent) }} </template>
 		<template #edit> <EyeIcon /> {{ formatMessage(messages.viewInstance) }} </template>
 		<template #duplicate>
 			<ClipboardCopyIcon /> {{ formatMessage(messages.duplicateInstance) }}

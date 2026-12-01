@@ -43,6 +43,7 @@ import {
 	parseCustomAccentColor,
 } from '@/store/theme.ts'
 
+import LanguageSettings from './LanguageSettings.vue'
 import SettingsRow from './SettingsRow.vue'
 import SettingsSection from './SettingsSection.vue'
 
@@ -591,6 +592,11 @@ watch(
 	},
 	{ deep: true },
 )
+
+async function saveLanguage(locale: string) {
+	await set({ ...settings.value, locale })
+	settings.value.locale = locale
+}
 </script>
 <template>
 	<div class="flex flex-col gap-6">
@@ -1206,6 +1212,8 @@ watch(
 				</template>
 			</SettingsRow>
 		</SettingsSection>
+
+		<LanguageSettings v-if="props.scope === 'interface'" :locale="settings.locale" :save-language />
 
 		<SettingsSection v-if="props.scope === 'content-downloads'">
 			<SettingsRow>

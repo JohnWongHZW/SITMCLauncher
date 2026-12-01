@@ -5,26 +5,25 @@ export const AxolotlBrandConfig = Object.freeze({
 	shortProductName: 'SITMC',
 	societyName: '上海应用技术大学Minecraft社',
 	website: 'https://www.sitmc.club/',
-	repositoryUrl: 'https://github.com/SIT-Minecraft-Axolotl-Club/Axolotl',
-	// The AGPL LICENSE text only exists upstream; the society fork carries COPYING.md
-	// and the third-party attributions that the About page links to as well.
+	repositoryUrl: 'https://github.com/SIT-Minecraft-Axolotl-Club/SITMCLauncher',
+	// The desktop components carry GPL-3.0-only notices and third-party attributions.
 	upstreamRepositoryUrl: 'https://github.com/Mystic-Stars/Axolotl',
 	supportUrl: 'https://qm.qq.com/q/YTb3tqvyYE',
 	qqGroupNumber: '623697015',
 	qqChannelUrl: '',
 	sponsorUrl: '',
 	surveyUrl: '',
-	// The bundle identifier is deliberately unchanged by the rename: Windows keys
-	// the installed app, its data directory and the updater on it, so changing it
-	// would orphan every existing installation instead of updating it.
-	bundleIdentifier: 'red.ghs.axolotl',
+	// The bundle identifier keys the installed app, its data directory and the
+	// updater. It is `club.sitmc.launcher`; installs that still sit on the old
+	// `red.ghs.axolotl` identifier are migrated on startup by
+	// `apps/app/src/legacy.rs`, so never reintroduce the old value here.
+	bundleIdentifier: 'club.sitmc.launcher',
 	// Same reason: an existing install already registered this deep-link scheme.
 	deepLinkScheme: 'axolotl',
 	userAgent: (version: string, os: string) => `sitmc-launcher/${version} (${os})`,
 	capabilities: Object.freeze({
 		publicModrinthApi: true,
 		privateModrinthServices: false,
-		ghsTelemetry: false,
 	}),
 })
 

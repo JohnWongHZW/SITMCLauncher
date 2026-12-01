@@ -23,8 +23,6 @@ import {
 	detectFileLock,
 	extractModMetadata,
 	extractZipToTemp,
-	lookupModHash,
-	type ModrinthLookupResult,
 	removeTempDir,
 	scanLauncherInstances,
 	type ScanResult,
@@ -64,7 +62,6 @@ export interface PendingDropIncompatibility {
 	instVersion: string | undefined
 	instLoader: string | undefined
 	meta: { name?: string; mod_id?: string } | null
-	modrinthLookup: ModrinthLookupResult | null
 }
 
 export interface SelectedInstance {
@@ -106,14 +103,9 @@ export interface DropImportOptions {
 	fileDrop: (paths: string[]) => void
 	/** Whether currently on skins page */
 	onSkinsPage: ComputedRef<boolean>
-	/** Whether currently on schematic workshop page */
-	onSchematicWorkshopPage: ComputedRef<boolean>
 	/** Whether currently on the settings page */
 	onSettingsPage: ComputedRef<boolean>
-	/** Check if path is a schematic file */
-	isSchematicFile: (path: string) => boolean
-	/** Track analytics event */
-	trackEvent: (name: string, properties?: Record<string, unknown>) => void
+
 	/** Route to push */
 	router: Router
 }
@@ -131,10 +123,7 @@ export interface DropImportOptions {
  *   contentInstall,
  *   fileDrop,
  *   onSkinsPage,
- *   onSchematicWorkshopPage,
  *   onSettingsPage,
- *   isSchematicFile,
- *   trackEvent,
  *   router,
  *   route,
  * })
@@ -148,10 +137,7 @@ export function useDropImport(options: DropImportOptions) {
 		contentInstall,
 		fileDrop,
 		onSkinsPage,
-		onSchematicWorkshopPage,
 		onSettingsPage,
-		isSchematicFile,
-		trackEvent,
 		router,
 	} = options
 
@@ -555,9 +541,6 @@ export function useDropImport(options: DropImportOptions) {
 		if (onSkinsPage.value) {
 			return { item_type: 'unknown' as const, file_path: path, reason: 'skipped' }
 		}
-		if (onSchematicWorkshopPage.value && isSchematicFile(path)) {
-			return { item_type: 'unknown' as const, file_path: path, reason: 'skipped' }
-		}
 		if (onSettingsPage.value && isSettingsImagePath(path)) {
 			return { item_type: 'unknown' as const, file_path: path, reason: 'skipped' }
 		}
@@ -930,7 +913,6 @@ export function useDropImport(options: DropImportOptions) {
 
 			clearDropProcessingNotification()
 			await installModpackFromPath(filePath, fileName, { persistUntilDone: true })
-			trackEvent('InstanceCreate', { source: 'DropConfirmModpack' })
 			await router.push('/library')
 			return
 		}
@@ -1023,7 +1005,6 @@ export function useDropImport(options: DropImportOptions) {
 					name?: string
 					mod_id?: string
 				} | null = null
-				let modrinthLookup: ModrinthLookupResult | null = null
 
 				const metaStr = await extractModMetadata(filePath)
 				dropDebug('installContentDirectly: mod metadata extraction', {
@@ -1038,15 +1019,6 @@ export function useDropImport(options: DropImportOptions) {
 					} catch (e) {
 						dropDebug('installContentDirectly: failed to parse mod metadata', { error: e })
 					}
-				}
-
-				try {
-					modrinthLookup = await lookupModHash(filePath)
-					dropDebug('installContentDirectly: modrinth hash lookup', {
-						found: !!modrinthLookup,
-					})
-				} catch (e) {
-					dropDebug('installContentDirectly: hash lookup failed', { error: e })
 				}
 
 				const inst = await getInstance(instId)
@@ -1089,7 +1061,6 @@ export function useDropImport(options: DropImportOptions) {
 							instVersion,
 							instLoader,
 							meta,
-							modrinthLookup,
 						}
 						const warning = formatMessage(messages.dropInstallModWarning, {
 							file: filePath.split(/[/\\]/).pop() || filePath,
@@ -2339,20 +2310,6 @@ export function useDropImport(options: DropImportOptions) {
 		}
 	}
 
-	function handleDropInstallSearchCompat() {
-		const decision = batchCompatResolve
-		batchCompatResolve = null
-		const pending = pendingDropIncompatibility.value
-		if (!pending) return
-		const searchName = pending.meta?.name ?? pending.meta?.mod_id ?? 'mod'
-		const searchUrl = pending.modrinthLookup
-			? `/project/${pending.modrinthLookup.project_id}`
-			: `/browse/mod?q=${encodeURIComponent(searchName)}&i=${pending.instId}`
-		pendingDropIncompatibility.value = null
-		decision?.(false)
-		router.push(searchUrl)
-	}
-
 	// ── Global drop setup ────────────────────────────────────────────────
 
 	const { isDragging, isProcessing, finishBatch } = useGlobalDrop(
@@ -2360,7 +2317,6 @@ export function useDropImport(options: DropImportOptions) {
 			classifyFile: classifyDropPath,
 			onClassifyStart: (fileName) => {
 				if (onSkinsPage.value) return
-				if (onSchematicWorkshopPage.value && isSchematicFile(fileName)) return
 				if (onSettingsPage.value && isSettingsImagePath(fileName)) return
 				dropProcessingNotificationId.value = addNotification({
 					title: formatMessage(messages.dropProcessing, { name: fileName }),
@@ -2524,7 +2480,6 @@ export function useDropImport(options: DropImportOptions) {
 		cancelBatchScan,
 		handleIncompatibilityWarningUpdate,
 		handleIncompatibilityWarningCancel,
-		handleDropInstallSearchCompat,
 
 		// Utility
 		contentFileProjectTypeMap,

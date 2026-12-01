@@ -7,11 +7,9 @@ import {
 	GaugeIcon,
 	InfoIcon,
 	KeyboardIcon,
-	LanguagesIcon,
 	LayoutTemplateIcon,
 	PaintbrushIcon,
 	RefreshCwIcon,
-	ShieldIcon,
 	ToggleRightIcon,
 } from '@modrinth/assets'
 import { commonMessages, defineMessages, type MessageDescriptor } from '@modrinth/ui'
@@ -48,10 +46,6 @@ const categoryContent: Record<SettingsCategoryId, Pick<SettingsCategory, 'icon' 
 		icon: LayoutTemplateIcon,
 		content: defineAsyncComponent(() => import('./HomeNavigationSettings.vue')),
 	},
-	'language-translation': {
-		icon: LanguagesIcon,
-		content: defineAsyncComponent(() => import('./LanguageTranslationSettings.vue')),
-	},
 	'shortcut-settings': {
 		icon: KeyboardIcon,
 		content: defineAsyncComponent(() => import('./KeybindSettings.vue')),
@@ -72,10 +66,6 @@ const categoryContent: Record<SettingsCategoryId, Pick<SettingsCategory, 'icon' 
 		icon: ArchiveIcon,
 		content: defineAsyncComponent(() => import('./StorageBackupSettings.vue')),
 	},
-	'privacy-data': {
-		icon: ShieldIcon,
-		content: defineAsyncComponent(() => import('./PrivacySettings.vue')),
-	},
 	updates: {
 		icon: RefreshCwIcon,
 		content: defineAsyncComponent(() => import('./UpdateSettings.vue')),
@@ -93,8 +83,7 @@ const categoryContent: Record<SettingsCategoryId, Pick<SettingsCategory, 'icon' 
 
 const messages = defineMessages({
 	launcher: { id: 'app.settings.groups.launcher', defaultMessage: 'Interface' },
-	game: { id: 'app.settings.groups.game', defaultMessage: 'Game' },
-	dataPrivacy: { id: 'app.settings.groups.data-privacy', defaultMessage: 'Data & privacy' },
+	game: { id: 'app.settings.groups.game', defaultMessage: 'Game & data' },
 	support: { id: 'app.settings.groups.support', defaultMessage: 'App & support' },
 	developer: { id: 'app.settings.groups.developer', defaultMessage: 'Developer' },
 })
@@ -107,11 +96,7 @@ export const settingsCategories: SettingsCategory[] = settingsCategoryDefinition
 	}),
 )
 
-const settingsGroupDefinitions: Array<{
-	id: SettingsGroupId
-	name: MessageDescriptor
-	icon: Component
-}> = [
+const settingsGroupDefinitions: Omit<SettingsGroup, 'categories'>[] = [
 	{
 		id: 'launcher',
 		name: messages.launcher,
@@ -121,11 +106,6 @@ const settingsGroupDefinitions: Array<{
 		id: 'game',
 		name: messages.game,
 		icon: GameIcon,
-	},
-	{
-		id: 'data-privacy',
-		name: messages.dataPrivacy,
-		icon: ShieldIcon,
 	},
 	{
 		id: 'support',

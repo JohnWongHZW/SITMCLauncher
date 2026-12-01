@@ -23,11 +23,11 @@ import { useRouter } from 'vue-router'
 import InstanceIcon from '@/components/ui/InstanceIcon.vue'
 import { useMinecraftLaunchError } from '@/composables/useMinecraftLaunchError'
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
-import { trackEvent } from '@/helpers/analytics'
 import { process_listener } from '@/helpers/events'
 import { install_existing_instance, install_pack_to_existing_instance } from '@/helpers/install'
 import { kill, run } from '@/helpers/instance'
 import { getDisplayInstanceIcon } from '@/helpers/instance-icons'
+import { useInstanceLaunchState } from '@/helpers/instance-launch-state'
 import { get_by_instance_id } from '@/helpers/process'
 import { showInstanceInFolder } from '@/helpers/utils.js'
 import { handleSevereError } from '@/store/error.js'
@@ -82,7 +82,10 @@ const props = defineProps({
 })
 
 const internalPlaying = ref(false)
-const isPlaying = computed(() => props.playing ?? internalPlaying.value)
+const launchState = useInstanceLaunchState()
+const isPlaying = computed(
+	() => (props.playing ?? internalPlaying.value) || launchState.isRunning(props.instance.id),
+)
 const displayIcon = computed(() =>
 	getDisplayInstanceIcon(props.instance.icon_path, props.instance.loader),
 )
@@ -90,6 +93,7 @@ const loading = ref(false)
 const modLoading = computed(
 	() =>
 		loading.value ||
+		launchState.isStarting(props.instance.id) ||
 		currentEvent.value === 'installing' ||
 		(currentEvent.value === 'launched' && !isPlaying.value),
 )
@@ -106,10 +110,10 @@ const checkProcess = async () => {
 	if (props.playing !== undefined) return
 	const runningProcesses = await get_by_instance_id(props.instance.id).catch(handleError)
 
-	internalPlaying.value = runningProcesses.length > 0
+	internalPlaying.value = (runningProcesses?.length ?? 0) > 0
 }
 
-const play = async (e, context) => {
+const play = async (e) => {
 	e?.stopPropagation()
 	loading.value = true
 	await run(props.instance.id)
@@ -120,27 +124,15 @@ const play = async (e, context) => {
 			})
 			if (!handled) handleSevereError(err, { instanceId: props.instance.id })
 		})
-		.finally(() => {
-			trackEvent('InstanceStart', {
-				loader: props.instance.loader,
-				game_version: props.instance.game_version,
-				source: context,
-			})
-		})
+		.finally(() => {})
 	loading.value = false
 }
 
-const stop = async (e, context) => {
+const stop = async (e) => {
 	e?.stopPropagation()
 	internalPlaying.value = false
 
 	await kill(props.instance.id).catch(handleError)
-
-	trackEvent('InstanceStop', {
-		loader: props.instance.loader,
-		game_version: props.instance.game_version,
-		source: context,
-	})
 }
 
 const repair = async (e) => {
@@ -166,19 +158,11 @@ const openFolder = async () => {
 	await showInstanceInFolder(props.instance.id)
 }
 
-const addContent = async () => {
-	await router.push({
-		path: `/browse/${props.instance.loader === 'vanilla' ? 'datapack' : 'mod'}`,
-		query: { i: props.instance.id },
-	})
-}
-
 defineExpose({
 	play,
 	stop,
 	seeInstance,
 	openFolder,
-	addContent,
 	instance: props.instance,
 })
 
@@ -224,10 +208,7 @@ onUnmounted(() => unlisten())
 			</div>
 			<div class="flex items-center">
 				<ButtonStyled v-if="isPlaying" color="red" circular @mousehover="checkProcess">
-					<button
-						v-tooltip="formatMessage(commonMessages.stopButton)"
-						@click="(e) => stop(e, 'InstanceCard')"
-					>
+					<button v-tooltip="formatMessage(commonMessages.stopButton)" @click="stop">
 						<StopCircleIcon />
 					</button>
 				</ButtonStyled>
@@ -244,7 +225,7 @@ onUnmounted(() => unlisten())
 								: formatMessage(commonMessages.playButton)
 						"
 						:disabled="offline && !installed"
-						@click="(e) => play(e, 'InstanceCard')"
+						@click="play"
 						@mousehover="checkProcess"
 					>
 						<!-- Translate for optical centering -->
@@ -304,7 +285,7 @@ onUnmounted(() => unlisten())
 					<ButtonStyled v-if="isPlaying" size="large" color="red" circular>
 						<button
 							v-tooltip="formatMessage(commonMessages.stopButton)"
-							@click="(e) => stop(e, 'InstanceCard')"
+							@click="stop"
 							@mousehover="checkProcess"
 						>
 							<StopCircleIcon />
@@ -341,7 +322,7 @@ onUnmounted(() => unlisten())
 								'scale-75 opacity-0 transition-all group-hover:scale-100 group-hover:opacity-100':
 									!disabled,
 							}"
-							@click="(e) => play(e, 'InstanceCard')"
+							@click="play"
 							@mousehover="checkProcess"
 						>
 							<PlayIcon class="translate-x-[1px]" />
@@ -385,7 +366,7 @@ onUnmounted(() => unlisten())
 							v-tooltip="formatMessage(commonMessages.stopButton)"
 							:class="{ 'scale-100 opacity-100': isPlaying }"
 							class="transition-all origin-bottom opacity-0 card-shadow"
-							@click="(e) => stop(e, 'InstanceCard')"
+							@click="stop"
 							@mousehover="checkProcess"
 						>
 							<StopCircleIcon />
@@ -419,7 +400,7 @@ onUnmounted(() => unlisten())
 						<button
 							v-tooltip="formatMessage(commonMessages.playButton)"
 							:class="`transition-all scale-75 origin-bottom card-shadow ${disabled ? 'opacity-0 scale-75' : 'opacity-0 group-hover:scale-100 group-hover:opacity-100 group-focus-within:scale-100 group-focus-within:opacity-100'}`"
-							@click="(e) => play(e, 'InstanceCard')"
+							@click="play"
 							@mousehover="checkProcess"
 						>
 							<PlayIcon class="translate-x-[2px]" />

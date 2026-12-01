@@ -1,5 +1,4 @@
 import { ClassicPlayerModel, SlimPlayerModel } from '@modrinth/assets'
-import { arrayBufferToBase64 } from '@modrinth/utils'
 import {
 	applyCapeTexture,
 	createTransparentTexture,
@@ -9,7 +8,7 @@ import {
 import * as THREE from 'three'
 
 import type { Cape, Skin } from '../skins'
-import { determineModelType, get_normalized_skin_texture, normalize_skin_texture } from '../skins'
+import { determineModelType, get_cape_preview_texture, get_normalized_skin_texture } from '../skins'
 import { headStorage } from '../storage/head-storage'
 import { skinPreviewStorage } from '../storage/skin-preview-storage'
 import {
@@ -227,37 +226,12 @@ async function withTimeout<T>(work: Promise<T>, label: string): Promise<T> {
 }
 
 /**
- * WebGL refuses a texture the browser loaded as a cross-origin image, and the
- * site that hosts the capes sends no CORS header, so a cape has to be turned
- * into a same-origin data URL before it reaches the renderer — exactly what the
- * skin texture already does. The conversion is remembered per URL because one
- * cape is shared by many cards.
+ * Fetch through the launcher so the renderer can use cape hosts without CORS.
  */
-const normalizedCapeTextures = new Map<string, Promise<string>>()
-
 async function prepareCapeTexture(texture: string | undefined): Promise<string | undefined> {
 	if (!texture) return undefined
-
-	const cached = normalizedCapeTextures.get(texture)
-	if (cached) {
-		try {
-			return await cached
-		} catch {
-			return undefined
-		}
-	}
-
-	const conversion = normalize_skin_texture(texture)
-		.then((bytes) => `data:image/png;base64,${arrayBufferToBase64(bytes)}`)
-		.catch((error) => {
-			normalizedCapeTextures.delete(texture)
-			throw error
-		})
-
-	normalizedCapeTextures.set(texture, conversion)
-
 	try {
-		return await conversion
+		return await get_cape_preview_texture(texture)
 	} catch (error) {
 		console.warn('Could not prepare a cape texture for the preview:', error)
 		return undefined

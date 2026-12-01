@@ -497,13 +497,12 @@ fn main_executable(install_dir: &Path) -> Result<PathBuf, String> {
         .map(|entry| entry.path())
         .filter(|path| {
             path.is_file()
-                && path
-                    .extension()
-                    .is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
-                && !path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.eq_ignore_ascii_case("uninstall.exe"))
+                && path.extension().is_some_and(|extension| {
+                    extension.eq_ignore_ascii_case("exe")
+                })
+                && !path.file_name().and_then(|name| name.to_str()).is_some_and(
+                    |name| name.eq_ignore_ascii_case("uninstall.exe"),
+                )
         })
         .collect();
     candidates.sort();

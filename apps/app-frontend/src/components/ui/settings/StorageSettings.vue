@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { HelpCircleIcon, RefreshCwIcon, SpinnerIcon } from '@modrinth/assets'
-import { useFormatBytes, useVIntl } from '@modrinth/ui'
+import { HelpCircleIcon, RefreshCwIcon, SpinnerIcon, TrashIcon } from '@modrinth/assets'
+import { injectNotificationManager, useFormatBytes, useVIntl } from '@modrinth/ui'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { list as fetchInstances } from '@/helpers/instance'
 import {
+	cleanupReclaimableStorage,
 	listenStorageScan,
 	openStoragePaths,
+	type ReclaimableStorageSummary,
+	scanReclaimableStorage,
 	startStorageScan,
 	type StorageScanEvent,
 } from '@/helpers/storage'
@@ -20,12 +23,15 @@ import StorageTreeNode from './storage/StorageTreeNode.vue'
 type MessageDescriptor = (typeof storageMessages)['total']
 
 const { formatMessage } = useVIntl()
+const { addNotification } = injectNotificationManager()
 const formatBytes = useFormatBytes()
 const router = useRouter()
 
 const tree = ref<StorageTree | null>(null)
 const loading = ref(true)
 const lastUpdated = ref<Date | null>(null)
+const reclaimable = ref<ReclaimableStorageSummary | null>(null)
+const cleaning = ref(false)
 let listenerUnsubscribe: (() => void) | null = null
 
 const categories = computed(() => tree.value?.categories ?? [])
@@ -118,6 +124,46 @@ function applyStorageEvent(event: StorageScanEvent) {
 	}
 }
 
+async function loadReclaimable() {
+	try {
+		reclaimable.value = await scanReclaimableStorage()
+	} catch (error) {
+		console.warn('[storage] Failed to scan reclaimable cache', error)
+	}
+}
+
+async function runReclaimCleanup() {
+	if (cleaning.value) return
+	cleaning.value = true
+	try {
+		const result = await cleanupReclaimableStorage()
+		if (result.deletedFiles > 0) {
+			addNotification({
+				title: formatMessage(storageMessages.reclaimableTitle),
+				text: formatMessage(storageMessages.reclaimableDone, {
+					size: formatBytes(result.freedBytes),
+					count: result.deletedFiles,
+				}),
+				type: 'success',
+			})
+		}
+		if (result.skippedRunningInstances > 0) {
+			addNotification({
+				title: formatMessage(storageMessages.reclaimableTitle),
+				text: formatMessage(storageMessages.reclaimableSkippedRunning, {
+					count: result.skippedRunningInstances,
+				}),
+				type: 'warning',
+			})
+		}
+		await Promise.all([loadReclaimable(), loadStorage(true)])
+	} catch (error) {
+		console.warn('[storage] Failed to clean reclaimable cache', error)
+	} finally {
+		cleaning.value = false
+	}
+}
+
 async function loadStorage(force: boolean) {
 	loading.value = true
 	try {
@@ -129,7 +175,7 @@ async function loadStorage(force: boolean) {
 }
 
 async function updateStorage() {
-	await loadStorage(true)
+	await Promise.all([loadStorage(true), loadReclaimable()])
 }
 
 onMounted(async () => {
@@ -138,7 +184,7 @@ onMounted(async () => {
 	} catch (error) {
 		console.warn('[storage] Failed to subscribe to storage scan events', error)
 	}
-	await loadStorage(false)
+	await Promise.all([loadStorage(false), loadReclaimable()])
 })
 
 onUnmounted(() => {
@@ -210,6 +256,7 @@ function launcherRouteFor(node: StorageNode, instanceId: string): string | null 
 }
 
 async function tryNavigate(path: string): Promise<boolean> {
+	if (!router.resolve(path).matched.length) return false
 	try {
 		await router.push(path)
 		return true
@@ -447,6 +494,34 @@ function formatDateTime(date: Date) {
 						</button>
 					</div>
 				</div>
+			</section>
+
+			<section
+				v-if="reclaimable && reclaimable.fileCount > 0"
+				class="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-solid border-divider bg-surface-2 p-4"
+			>
+				<div class="flex min-w-0 flex-1 flex-col gap-1">
+					<span class="text-sm font-semibold text-contrast">
+						{{ formatMessage(storageMessages.reclaimableTitle) }}
+					</span>
+					<span class="text-xs text-secondary">
+						{{
+							formatMessage(storageMessages.reclaimableDescription, {
+								count: reclaimable.fileCount,
+								size: formatBytes(reclaimable.totalBytes),
+							})
+						}}
+					</span>
+				</div>
+				<button class="btn min-w-max" :disabled="cleaning" @click="runReclaimCleanup">
+					<SpinnerIcon v-if="cleaning" class="size-4 animate-spin" />
+					<TrashIcon v-else class="size-4" />
+					{{
+						formatMessage(
+							cleaning ? storageMessages.reclaimableCleaning : storageMessages.reclaimableAction,
+						)
+					}}
+				</button>
 			</section>
 
 			<!-- 实例树节点列表 -->

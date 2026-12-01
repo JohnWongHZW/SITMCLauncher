@@ -8,8 +8,8 @@ use super::model::{
     InstallRollbackState, InstallTarget, InstanceUpgradeCompatibilityWarning,
     InstanceUpgradeDisplayNames, InstanceUpgradeExecution,
     InstanceUpgradeExternalChange, InstanceUpgradeExternalChangeKind,
-    InstanceUpgradeResult, InstanceUpgradeWatchBaseline, SharedUpgradeMode,
-    initial_phase_for_request,
+    InstanceUpgradeResult, InstanceUpgradeWatchBaseline, ManagedPackInstall,
+    SharedUpgradeMode, initial_phase_for_request,
 };
 use super::{diagnostics, recovery, store};
 use crate::ErrorKind;
@@ -42,6 +42,11 @@ mod lifecycle;
 mod pack;
 mod request;
 mod upgrade;
+
+// Both the managed homepage and the download history can retry older remote
+// pack jobs before the history has a managed instance ID to lock on.
+static STARTING_MANAGED_PACK: tokio::sync::Mutex<()> =
+    tokio::sync::Mutex::const_new(());
 
 #[cfg(test)]
 use adjunct::*;
@@ -115,6 +120,205 @@ pub async fn create_modpack_instance(
         post_install_edit,
     })
     .await
+}
+
+pub async fn create_managed_modpack_instance(
+    location: CreatePackLocation,
+    post_install_edit: Option<InstallPostInstallEdit>,
+    managed: ManagedPackInstall,
+) -> crate::Result<InstallJobSnapshot> {
+    // Serialize lookup and insertion so two entry points share a single job.
+    let _starting = STARTING_MANAGED_PACK.lock().await;
+    let state = State::get().await?;
+    let CreatePackLocation::FromFile {
+        url: Some(url),
+        path: None,
+        ..
+    } = &location
+    else {
+        return Err(ErrorKind::InputError(
+            "Managed packs require a download URL".into(),
+        )
+        .into());
+    };
+
+    for job in
+        store::managed_pack_candidates(&managed.server_instance_id, url, &state)
+            .await?
+    {
+        let active = matches!(
+            job.status,
+            InstallJobStatus::Queued
+                | InstallJobStatus::Running
+                | InstallJobStatus::Canceling
+                | InstallJobStatus::WaitingForUser
+        );
+        let matches_revision =
+            if let Some(previous) = job.state.managed_pack.as_ref() {
+                if active && previous.revision != managed.revision {
+                    return Err(ErrorKind::InputError(
+                    "The previous managed pack revision is still installing"
+                        .into(),
+                )
+                .into());
+                }
+                previous == &managed
+            } else {
+                same_legacy_managed_pack(&job.state.request, &location)
+            };
+        if !matches_revision {
+            continue;
+        }
+        if active {
+            return get_job(job.id).await;
+        }
+        if job.status == InstallJobStatus::Succeeded {
+            let snapshot = job.snapshot();
+            if !snapshot.instance_deleted
+                && let Some(instance_id) = job.instance_id.as_deref()
+            {
+                if let Some(owner) =
+                    crate::api::managed::managed_owner(instance_id).await?
+                    && owner.server_instance_id != managed.server_instance_id
+                {
+                    continue;
+                }
+                crate::api::managed::register_instance(
+                    &managed.server_instance_id,
+                    instance_id,
+                    managed.revision,
+                )
+                .await?;
+                return Ok(snapshot);
+            }
+            continue;
+        }
+
+        // Reuse the history row, including any pending rollback, but refresh the
+        // download URL and integrity metadata from the current manifest.
+        return retry_managed_pack(
+            job.id,
+            location,
+            post_install_edit,
+            managed,
+            &state,
+        )
+        .await;
+    }
+
+    let mut job = InstallJobState::new(InstallRequest::CreateModpackInstance {
+        location,
+        post_install_edit,
+    });
+    job.managed_pack = Some(managed);
+    start_state(job, &state).await
+}
+
+fn same_legacy_managed_pack(
+    request: &InstallRequest,
+    location: &CreatePackLocation,
+) -> bool {
+    let InstallRequest::CreateModpackInstance {
+        location:
+            CreatePackLocation::FromFile {
+                path: None,
+                url: Some(old_url),
+                sha1: old_hash,
+                size: old_size,
+                display: Some(old),
+            },
+        post_install_edit: Some(edit),
+    } = request
+    else {
+        return false;
+    };
+    let CreatePackLocation::FromFile {
+        path: None,
+        url: Some(url),
+        sha1,
+        size,
+        display: Some(display),
+    } = location
+    else {
+        return false;
+    };
+    !url.trim().is_empty()
+        && old_url == url
+        && old_hash == sha1
+        && old_size == size
+        && old.name == display.name
+        && old.game_version == display.game_version
+        && old.loader == display.loader
+        && old.loader_version == display.loader_version
+        && edit.name == display.name
+        && display.name.is_some()
+        && edit.link.is_none()
+        && edit.icon_path.is_none()
+}
+
+fn managed_pack_url(request: &InstallRequest) -> String {
+    match request {
+        InstallRequest::CreateModpackInstance {
+            location: CreatePackLocation::FromFile { url: Some(url), .. },
+            ..
+        } => url.clone(),
+        _ => String::new(),
+    }
+}
+
+fn superseded_managed_pack_error(revision: i64) -> crate::Error {
+    crate::ErrorKind::InputError(format!(
+        "This server pack was replaced by revision {revision}. Download the \
+         current version from the home page instead of retrying this older \
+         download"
+    ))
+    .into()
+}
+
+/// Rejects retrying a managed pack job that a newer revision already replaced.
+///
+/// The download history keeps failed rows until the player dismisses them, so
+/// an older revision stays retryable after the society manifest moved on.
+/// Running it again would install a second local instance for the same server
+/// slot, which is the duplicate `(1)` folder this launcher is meant to avoid.
+async fn ensure_managed_pack_revision_current(
+    job: &store::InstallJobRecord,
+    state: &State,
+) -> crate::Result<()> {
+    let Some(managed) = job.state.managed_pack.as_ref() else {
+        return Ok(());
+    };
+    if let Some(applied) =
+        crate::api::managed::managed_revision(&managed.server_instance_id)
+            .await?
+        && applied > managed.revision
+    {
+        return Err(superseded_managed_pack_error(applied));
+    }
+    let url = managed_pack_url(&job.state.request);
+    for candidate in
+        store::managed_pack_candidates(&managed.server_instance_id, &url, state)
+            .await?
+    {
+        if candidate.id == job.id {
+            continue;
+        }
+        let Some(other) = candidate.state.managed_pack.as_ref() else {
+            continue;
+        };
+        if other.revision <= managed.revision
+            || matches!(
+                candidate.status,
+                InstallJobStatus::Failed
+                    | InstallJobStatus::Interrupted
+                    | InstallJobStatus::Canceled
+            )
+        {
+            continue;
+        }
+        return Err(superseded_managed_pack_error(other.revision));
+    }
+    Ok(())
 }
 
 pub async fn import_instance(
@@ -362,12 +566,59 @@ pub async fn job_support_details(job_id: Uuid) -> crate::Result<String> {
 
 pub async fn retry_job(job_id: Uuid) -> crate::Result<InstallJobSnapshot> {
     let state = State::get().await?;
-    let mut job = store::get_required(job_id, &state).await?;
+    let lock = state
+        .install_job_operation_locks
+        .entry(job_id)
+        .or_default()
+        .clone();
+    let _operation = lock.lock().await;
+    let job = store::get_required(job_id, &state).await?;
+    retry_record(job, &state, false).await
+}
+
+async fn retry_managed_pack(
+    job_id: Uuid,
+    location: CreatePackLocation,
+    post_install_edit: Option<InstallPostInstallEdit>,
+    managed: ManagedPackInstall,
+    state: &State,
+) -> crate::Result<InstallJobSnapshot> {
+    let lock = state
+        .install_job_operation_locks
+        .entry(job_id)
+        .or_default()
+        .clone();
+    let _operation = lock.lock().await;
+    let mut job = store::get_required(job_id, state).await?;
+    if !matches!(
+        job.status,
+        InstallJobStatus::Failed
+            | InstallJobStatus::Interrupted
+            | InstallJobStatus::Canceled
+    ) {
+        return Ok(job.snapshot());
+    }
+    job.state.request = InstallRequest::CreateModpackInstance {
+        location,
+        post_install_edit,
+    };
+    job.state.managed_pack = Some(managed);
+    retry_record(job, state, false).await
+}
+
+async fn retry_record(
+    mut job: store::InstallJobRecord,
+    state: &State,
+    allow_canceled: bool,
+) -> crate::Result<InstallJobSnapshot> {
+    let job_id = job.id;
 
     if !matches!(
         job.status,
         InstallJobStatus::Failed | InstallJobStatus::Interrupted
-    ) {
+    ) && !(job.status == InstallJobStatus::Canceled
+        && (allow_canceled || job.state.managed_pack.is_some()))
+    {
         return Err(crate::ErrorKind::InputError(
             "Only failed or interrupted install jobs can be retried"
                 .to_string(),
@@ -375,6 +626,15 @@ pub async fn retry_job(job_id: Uuid) -> crate::Result<InstallJobSnapshot> {
         .into());
     }
 
+    ensure_managed_pack_revision_current(&job, state).await?;
+
+    if job.state.rollback_error.is_some() {
+        recovery::apply_cleanup(&mut job.state, state).await?;
+        recovery::finalize_rollback_state(&mut job.state, true);
+        clear_deleted_new_instance_id(&mut job.state);
+        job.state.rollback_error = None;
+        store::update_state(job_id, &job.state, state).await?;
+    }
     job.state.target = job.state.request.target();
     job.state.cleanup = job.state.request.cleanup();
     job.state.rollback = None;
@@ -387,24 +647,42 @@ pub async fn retry_job(job_id: Uuid) -> crate::Result<InstallJobSnapshot> {
     job.state.progress.progress = None;
     job.state.progress.details = InstallPhaseDetails::Empty;
     job.state.progress.parallel = None;
-    init::prepare_initial_instance(&mut job.state, &state).await?;
+    init::prepare_initial_instance(&mut job.state, state).await?;
     job.state.record_event(InstallJobEventKind::JobQueued {
         kind: job.state.request.kind(),
     });
 
-    let record = store::update_status(
+    InstallProgressReporter::reset_job(job_id);
+    let record = match store::update_status(
         job_id,
         InstallJobStatus::Queued,
         &job.state,
-        &state,
+        state,
     )
-    .await?;
+    .await
+    {
+        Ok(record) => record,
+        Err(error) => {
+            return Err(cleanup_failed_initial_install(
+                &mut job.state,
+                state,
+                error,
+            )
+            .await);
+        }
+    };
+    if job.dismissed && job.state.managed_pack.is_some() {
+        sqlx::query("UPDATE install_jobs SET dismissed = 0 WHERE id = ?")
+            .bind(job_id.to_string())
+            .execute(&state.pool)
+            .await?;
+    }
     emit_install_job(&record.snapshot()).await?;
     lifecycle::spawn_job(job_id);
 
     // The spawned job may already have progressed (or finished) by the time
     // the command returns; hand the caller the freshest stored state.
-    Ok(store::get_required(job_id, &state).await?.snapshot())
+    Ok(store::get_required(job_id, state).await?.snapshot())
 }
 
 pub async fn repair_cache_and_retry_job(
@@ -439,7 +717,7 @@ pub async fn repair_cache_and_retry_job(
         .into());
     }
 
-    retry_job(job_id).await.map_err(|error| {
+    retry_record(job, &state, false).await.map_err(|error| {
         crate::ErrorKind::OtherError(format!(
             "Project cache was cleared, but retry could not be started: {error}"
         ))
@@ -620,7 +898,31 @@ pub async fn retry_job_as_new(
     job_id: Uuid,
 ) -> crate::Result<InstallJobSnapshot> {
     let state = State::get().await?;
-    let job = store::get_required(job_id, &state).await?;
+    let mut job = store::get_required(job_id, &state).await?;
+    if job.state.managed_pack.is_some() {
+        return retry_job(job_id).await;
+    }
+    if let InstallRequest::CreateModpackInstance { location, .. } =
+        &job.state.request
+        && same_legacy_managed_pack(&job.state.request, location)
+    {
+        let _starting = STARTING_MANAGED_PACK.lock().await;
+        let lock = state
+            .install_job_operation_locks
+            .entry(job_id)
+            .or_default()
+            .clone();
+        let _operation = lock.lock().await;
+        let job = store::get_required(job_id, &state).await?;
+        if !job.status.is_finished()
+            || job.status == InstallJobStatus::Succeeded
+        {
+            return Ok(job.snapshot());
+        }
+        // Older remote pack jobs can retain one history entry without being
+        // assigned a society identity unless the managed homepage supplies it.
+        return retry_record(job, &state, true).await;
+    }
     if !matches!(
         job.status,
         InstallJobStatus::Failed
@@ -632,6 +934,18 @@ pub async fn retry_job_as_new(
                 .to_string(),
         )
         .into());
+    }
+    if job.state.rollback_error.is_some()
+        && matches!(
+            &job.state.request,
+            InstallRequest::CreateModpackInstance { .. }
+        )
+    {
+        recovery::apply_cleanup(&mut job.state, &state).await?;
+        recovery::finalize_rollback_state(&mut job.state, true);
+        clear_deleted_new_instance_id(&mut job.state);
+        job.state.rollback_error = None;
+        store::update_state(job_id, &job.state, &state).await?;
     }
     let new_job = start(job.state.request).await?;
     // The spawned job may already have progressed (or finished) by the time
@@ -768,18 +1082,24 @@ pub async fn clear_job_history() -> crate::Result<u64> {
 
 async fn start(request: InstallRequest) -> crate::Result<InstallJobSnapshot> {
     let state = State::get().await?;
+    start_state(InstallJobState::new(request), &state).await
+}
+
+async fn start_state(
+    mut job_state: InstallJobState,
+    state: &State,
+) -> crate::Result<InstallJobSnapshot> {
     let id = Uuid::new_v4();
-    let mut job_state = InstallJobState::new(request);
-    init::prepare_initial_instance(&mut job_state, &state).await?;
+    init::prepare_initial_instance(&mut job_state, state).await?;
     let record =
-        match store::insert(id, &job_state, InstallJobStatus::Queued, &state)
+        match store::insert(id, &job_state, InstallJobStatus::Queued, state)
             .await
         {
             Ok(record) => record,
             Err(error) => {
                 return Err(cleanup_failed_initial_install(
                     &mut job_state,
-                    &state,
+                    state,
                     error,
                 )
                 .await);

@@ -656,6 +656,12 @@ impl Credentials {
         .await
     }
 
+    /// Drops the cached online profile for this account so the next profile or
+    /// user-list read fetches updated skin and cape metadata from the provider.
+    pub async fn invalidate_online_profile(&self) {
+        PROFILE_CACHE.lock().await.remove(&self.offline_profile.id);
+    }
+
     async fn online_profile_with_cache_intent(
         &self,
         cache_intent: OnlineProfileCacheIntent,
@@ -852,7 +858,9 @@ impl Credentials {
                 if matches!(&*error.raw, ErrorKind::CredentialsExpired { .. }) {
                     return Err(error);
                 }
-                tracing::warn!("Could not confirm the society session: {error}");
+                tracing::warn!(
+                    "Could not confirm the society session: {error}"
+                );
             }
 
             let res = creds.refresh(exec).await;

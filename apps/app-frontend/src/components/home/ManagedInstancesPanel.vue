@@ -1,17 +1,33 @@
 <script setup lang="ts">
-import { DownloadIcon, PlayIcon, RefreshCwIcon, ServerIcon, TrashIcon } from '@modrinth/assets'
-import { ButtonStyled, defineMessages, injectNotificationManager, useVIntl } from '@modrinth/ui'
+import {
+	DownloadIcon,
+	PlayIcon,
+	RefreshCwIcon,
+	ServerIcon,
+	SpinnerIcon,
+	TrashIcon,
+} from '@modrinth/assets'
+import {
+	ButtonStyled,
+	commonMessages,
+	defineMessages,
+	injectNotificationManager,
+	useVIntl,
+} from '@modrinth/ui'
 import { computed, onMounted, ref, watch } from 'vue'
 
+import ConfirmDeleteInstanceModal from '@/components/ui/modal/ConfirmDeleteInstanceModal.vue'
 import { useManagedInstances } from '@/composables/useManagedInstances'
+import { useMinecraftLaunchError } from '@/composables/useMinecraftLaunchError'
 import { useServerStatuses } from '@/composables/useServerStatuses'
 import { remove as removeInstance, run } from '@/helpers/instance'
 import { defaultInstanceIconUrl } from '@/helpers/instance-icons'
+import { useInstanceLaunchState } from '@/helpers/instance-launch-state'
 import type { ManagedInstanceRecord } from '@/helpers/managed'
-import { managed_ensure_runnable } from '@/helpers/managed'
 
 const { formatMessage } = useVIntl()
 const { handleError } = injectNotificationManager()
+const handleMinecraftLaunchError = useMinecraftLaunchError()
 
 const messages = defineMessages({
 	title: { id: 'managed-instances.title', defaultMessage: 'Society game instances' },
@@ -24,9 +40,9 @@ const messages = defineMessages({
 	ready: { id: 'managed-instances.ready', defaultMessage: 'Up to date' },
 	refresh: { id: 'managed-instances.refresh', defaultMessage: 'Check for updates' },
 	play: { id: 'managed-instances.play', defaultMessage: 'Play' },
-	playDownloads: {
-		id: 'managed-instances.play-downloads',
-		defaultMessage: 'Play (downloads first)',
+	download: {
+		id: 'managed-instances.download',
+		defaultMessage: 'Download',
 	},
 	starting: { id: 'managed-instances.starting', defaultMessage: 'Starting...' },
 	notDownloaded: { id: 'managed-instances.not-downloaded', defaultMessage: 'Not downloaded yet' },
@@ -57,7 +73,6 @@ const messages = defineMessages({
 const {
 	state,
 	error,
-	records,
 	activeRecords,
 	optionalActionsByServerId,
 	specsById,
@@ -69,10 +84,14 @@ const {
 	ensureSynced,
 	refresh,
 	installOptional,
+	installingServerIds,
 } = useManagedInstances()
 
-const launchingId = ref<string | null>(null)
+const launchingIds = ref(new Set<string>())
 const removingId = ref<string | null>(null)
+const removalTarget = ref<ManagedInstanceRecord>()
+const deleteModal = ref<InstanceType<typeof ConfirmDeleteInstanceModal>>()
+const launchState = useInstanceLaunchState()
 
 // Failures are reported as a notification instead of inline text: the panel is
 // the first thing on the home page, and a sync that failed for a moment should
@@ -153,12 +172,27 @@ const cards = computed(() =>
 		const id = record.server_instance_id
 		const address = quickPlayAddress(id)
 		const status = address ? serverStatus(address) : null
+		const pending = Boolean(pendingAction(id))
+		const installing = installingServerIds.value.has(id)
+		const starting = launchingIds.value.has(id) || launchState.isStarting(record.instance_id)
 
 		return {
 			record,
 			version: versionLabel(id),
 			server: serverLabel(id),
-			pending: Boolean(pendingAction(id)),
+			pending,
+			installing,
+			starting,
+			running: launchState.isRunning(record.instance_id),
+			actionLabel: formatMessage(
+				installing
+					? commonMessages.installingLabel
+					: starting
+						? messages.starting
+						: pending
+							? messages.download
+							: messages.play,
+			),
 			presence: !status
 				? null
 				: status.online
@@ -174,52 +208,35 @@ const cards = computed(() =>
 	}),
 )
 
-async function launch(instanceId: string, serverInstanceId: string) {
-	if (launchingId.value) return
-	launchingId.value = instanceId
+async function play(record: ManagedInstanceRecord) {
+	const id = record.server_instance_id
+	if (launchingIds.value.has(id) || launchState.isRunning(record.instance_id)) return
+	launchingIds.value.add(id)
 	try {
-		// The server owns the revision, so re-read the manifest before launching
-		// instead of trusting a record that may have been synced minutes ago. A
-		// failed refresh (offline) leaves the previous records in place, so an
-		// already installed instance can still start. The player asked, so an
-		// instance that failed earlier is attempted again.
+		if (pendingAction(id)) {
+			await installOptional(id)
+			return
+		}
 		await syncNow(true)
-		// The launcher refuses stale instances in its own launch path as well;
-		// checking here just turns that into an immediate, readable error.
-		await managed_ensure_runnable(instanceId)
-		await run(instanceId, quickPlayAddress(serverInstanceId))
-		await refresh()
+		const instanceId = await installOptional(id)
+		if (instanceId && !launchState.isRunning(instanceId)) {
+			try {
+				await run(instanceId, quickPlayAddress(id))
+			} catch (launchFailure) {
+				const handled = await handleMinecraftLaunchError(launchFailure, {
+					instance_id: instanceId,
+					instance_name: record.name,
+				})
+				if (!handled) {
+					handleError(launchFailure)
+				}
+			}
+		}
 	} catch (launchFailure) {
 		handleError(launchFailure)
 	} finally {
-		launchingId.value = null
+		launchingIds.value.delete(id)
 	}
-}
-
-/**
- * Starts an instance, downloading it first when it is not on this computer.
- *
- * Optional instances are deliberately not fetched in the background, so the
- * player's press is what installs them; the launch follows once the install
- * settled and the record points at the new local instance.
- */
-async function play(record: ManagedInstanceRecord) {
-	const action = pendingAction(record.server_instance_id)
-
-	if (!action) {
-		await launch(record.instance_id, record.server_instance_id)
-		return
-	}
-
-	await installOptional(action)
-	await refresh()
-
-	const updated = records.value.find(
-		(candidate) => candidate.server_instance_id === record.server_instance_id,
-	)
-	if (!updated?.instance_id) return
-
-	await launch(updated.instance_id, record.server_instance_id)
 }
 
 /** Frees an optional instance. The record stays, so it can be downloaded again. */
@@ -229,13 +246,16 @@ async function removeOptional(record: ManagedInstanceRecord) {
 	try {
 		await removeInstance(record.instance_id)
 		await refresh()
-		// Re-reads the manifest so the instance is offered for download again.
-		await syncNow(true)
 	} catch (removalFailure) {
 		handleError(removalFailure)
 	} finally {
 		removingId.value = null
 	}
+}
+
+function confirmRemove(record: ManagedInstanceRecord) {
+	removalTarget.value = record
+	deleteModal.value?.show()
 }
 
 onMounted(() => {
@@ -244,6 +264,10 @@ onMounted(() => {
 </script>
 
 <template>
+	<ConfirmDeleteInstanceModal
+		ref="deleteModal"
+		@delete="removalTarget && removeOptional(removalTarget)"
+	/>
 	<section
 		v-if="isConfigured"
 		data-onboarding-id="managed-instances"
@@ -316,8 +340,11 @@ onMounted(() => {
 					>
 						<button
 							v-tooltip="formatMessage(messages.removeHint)"
-							:disabled="isBusy || removingId !== null"
-							@click="removeOptional(card.record)"
+							:aria-label="`${formatMessage(messages.remove)} · ${card.record.name}`"
+							:disabled="
+								isBusy || card.installing || card.starting || card.running || removingId !== null
+							"
+							@click="confirmRemove(card.record)"
 						>
 							<TrashIcon />
 						</button>
@@ -325,17 +352,19 @@ onMounted(() => {
 
 					<ButtonStyled :color="card.pending ? 'standard' : 'brand'" circular>
 						<button
-							v-tooltip="
-								launchingId === card.record.instance_id
-									? formatMessage(messages.starting)
-									: card.pending
-										? formatMessage(messages.playDownloads)
-										: formatMessage(messages.play)
+							v-tooltip="card.actionLabel"
+							:aria-label="`${card.actionLabel} · ${card.record.name}`"
+							:disabled="
+								isBusy ||
+								card.installing ||
+								card.starting ||
+								card.running ||
+								removingId === card.record.instance_id
 							"
-							:disabled="isBusy || launchingId !== null || removingId !== null"
 							@click="play(card.record)"
 						>
-							<DownloadIcon v-if="card.pending" />
+							<SpinnerIcon v-if="card.installing || card.starting" class="animate-spin" />
+							<DownloadIcon v-else-if="card.pending" />
 							<PlayIcon v-else class="translate-x-[1px]" />
 						</button>
 					</ButtonStyled>

@@ -91,6 +91,12 @@ impl InstallProgressReporter {
         REPORTER_STATES.remove(&job_id);
     }
 
+    fn is_current(&self) -> bool {
+        REPORTER_STATES.get(&self.job_id).is_some_and(|state| {
+            std::ptr::eq(state.value().as_ptr(), Arc::as_ptr(&self.state))
+        })
+    }
+
     pub(crate) fn cancellation_token(&self) -> CancellationToken {
         crate::State::get_if_initialized()
             .and_then(|state| {
@@ -113,6 +119,9 @@ impl InstallProgressReporter {
         job_id: Uuid,
         mut snapshot: InstallJobSnapshot,
     ) -> Option<InstallJobSnapshot> {
+        if snapshot.status.is_finished() {
+            return Some(snapshot);
+        }
         let state = REPORTER_STATES.get(&job_id)?.upgrade()?;
         let state = state.lock().await;
         snapshot.phase = state.job.progress.phase;
@@ -429,12 +438,11 @@ impl InstallProgressReporter {
         if refresh_missing_reason {
             refresh_missing_pause_reason(&mut state.job);
         }
-        let Some(snapshot) = runtime_snapshot(&state) else {
-            return Err(crate::ErrorKind::OtherError(
-                "install progress snapshot unavailable".to_string(),
-            )
-            .into());
-        };
+        let record =
+            store::update_state(self.job_id, &state.job, &app_state).await?;
+        state.mark_persisted();
+        let snapshot = record.snapshot();
+        state.last_snapshot = Some(snapshot.clone());
         drop(state);
         emit_install_job(&snapshot).await?;
         Ok(snapshot)
@@ -711,6 +719,9 @@ impl InstallProgressReporter {
         bytes: u64,
     ) -> crate::Result<()> {
         let mut state = self.state.lock().await;
+        if !self.is_current() {
+            return Ok(());
+        }
         let Some(active) = state.job.active_downloads.get_mut(&path) else {
             return Ok(());
         };
@@ -897,6 +908,7 @@ impl InstallProgressReporter {
             self.job_id,
             &checkpoint_state,
             app_state,
+            || self.is_current(),
         )
         .await;
         let mut state = self.state.lock().await;
@@ -1564,9 +1576,22 @@ mod tests {
             )
             .await
             .unwrap();
-        tokio::time::sleep(Duration::from_millis(250)).await;
-        let stored_after_interval =
+        let mut stored_after_interval =
             store::get_required(job_id, &app_state).await.unwrap();
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while stored_after_interval
+            .state
+            .events
+            .iter()
+            .filter(|event| is_content_settlement_event(&event.kind))
+            .count()
+            < 26
+            && Instant::now() < deadline
+        {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+            stored_after_interval =
+                store::get_required(job_id, &app_state).await.unwrap();
+        }
         assert_eq!(
             stored_after_interval
                 .state
@@ -1648,10 +1673,11 @@ mod tests {
             stored_minecraft_progress_job(0, 100).await;
         let stale_state = reporter.current_state().await.unwrap();
         let mut completed_state = stale_state.clone();
+        completed_state.progress.phase = InstallPhaseId::Finalizing;
         completed_state.record_event(InstallJobEventKind::JobSucceeded {
             instance_id: None,
         });
-        store::update_status(
+        let completed = store::update_status(
             job_id,
             InstallJobStatus::Succeeded,
             &completed_state,
@@ -1659,6 +1685,13 @@ mod tests {
         )
         .await
         .unwrap();
+        let overlaid = InstallProgressReporter::overlay_snapshot(
+            job_id,
+            completed.snapshot(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(overlaid.phase, InstallPhaseId::Finalizing);
 
         let mut delayed_checkpoint = stale_state;
         delayed_checkpoint.record_event(
@@ -1672,6 +1705,7 @@ mod tests {
                 job_id,
                 &delayed_checkpoint,
                 &app_state,
+                || true,
             )
             .await
             .unwrap()
@@ -1687,6 +1721,41 @@ mod tests {
             &event.kind,
             InstallJobEventKind::ContentFileCompleted { path, .. }
                 if path == "mods/late.jar"
+        )));
+        InstallProgressReporter::reset_job(job_id);
+    }
+
+    #[cfg(not(feature = "tauri"))]
+    #[tokio::test]
+    async fn delayed_checkpoint_cannot_overwrite_retried_job_state() {
+        let (app_state, job_id, old_reporter) =
+            stored_minecraft_progress_job(0, 100).await;
+        let mut stale_state = old_reporter.current_state().await.unwrap();
+        stale_state.record_event(InstallJobEventKind::ContentFileCompleted {
+            path: "mods/old-attempt.jar".to_string(),
+            bytes: 1,
+        });
+        let fresh_state = InstallJobState::new(stale_state.request.clone());
+        InstallProgressReporter::reset_job(job_id);
+        store::update_status(
+            job_id,
+            InstallJobStatus::Running,
+            &fresh_state,
+            &app_state,
+        )
+        .await
+        .unwrap();
+        let _fresh_reporter = InstallProgressReporter::new(job_id, fresh_state);
+
+        old_reporter
+            .persist_content_checkpoint(&app_state, stale_state, 1)
+            .await
+            .unwrap();
+        let stored = store::get_required(job_id, &app_state).await.unwrap();
+        assert!(!stored.state.events.iter().any(|event| matches!(
+            &event.kind,
+            InstallJobEventKind::ContentFileCompleted { path, .. }
+                if path == "mods/old-attempt.jar"
         )));
         InstallProgressReporter::reset_job(job_id);
     }

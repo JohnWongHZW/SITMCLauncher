@@ -125,7 +125,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn recognizes_the_sitmc_api_root() {        assert!(is_yggdrasil_api_root(YGGDRASIL_API_ROOT));
+    fn recognizes_the_sitmc_api_root() {
+        assert!(is_yggdrasil_api_root(YGGDRASIL_API_ROOT));
         assert!(is_yggdrasil_api_root(&format!("{YGGDRASIL_API_ROOT}/")));
         assert!(is_yggdrasil_api_root(&format!(" {YGGDRASIL_API_ROOT} ")));
     }

@@ -175,27 +175,24 @@ pub async fn edit_icon(
 #[tracing::instrument]
 pub async fn remove(instance_id: &str) -> crate::Result<()> {
     let state = State::get().await?;
+    let _guard = state.process_manager.begin_instance_launch(instance_id)?;
 
-    // A society instance belongs to the server catalog. A required one may not be
-    // deleted at all; an optional one may, and the launcher keeps listing it so
-    // the player can download it again.
     if let Some(owner) = crate::api::managed::managed_owner(instance_id).await?
+        && owner.required
+        && !owner.retired
     {
-        if owner.required {
-            return Err(crate::ErrorKind::LauncherError(format!(
-                "Instance {instance_id} is required by the society server as \"{}\" and cannot be deleted",
-                owner.server_instance_id
-            ))
-            .as_error());
-        }
+        return Err(crate::ErrorKind::LauncherError(format!(
+            "Instance {instance_id} is required by the society server as \"{}\" and cannot be deleted",
+            owner.server_instance_id
+        ))
+        .as_error());
     }
 
     let instance =
         instance_rows::get_instance_display_info(instance_id, &state.pool)
             .await?;
-    crate::state::remove_instance(instance_id, &state).await?;
-
     if let Some(instance) = instance {
+        crate::state::remove_instance(instance_id, &state).await?;
         emit_instance(&instance.id, InstancePayloadType::Removed).await?;
     }
 

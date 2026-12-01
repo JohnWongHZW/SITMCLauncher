@@ -468,7 +468,8 @@ pub async fn find_bundled_java(
 
     for runtime_root in runtime_roots {
         for executable in runtime_executables(&runtime_root) {
-            let Ok(java) = jre::check_java_at_filepath(&executable).await else {
+            let Ok(java) = jre::check_java_at_filepath(&executable).await
+            else {
                 continue;
             };
             if java.parsed_version == major_version {
@@ -485,19 +486,13 @@ pub async fn find_bundled_java(
 /// A runtime is installed for one platform, but the layouts differ between
 /// them, so each candidate is simply tried until one is a Java executable.
 fn runtime_executables(root: &Path) -> Vec<PathBuf> {
-    const LAYOUTS: [&str; 3] = [
-        "bin/java",
-        "Contents/Home/bin/java",
-        "jre/bin/java",
-    ];
+    const LAYOUTS: [&str; 3] =
+        ["bin/java", "Contents/Home/bin/java", "jre/bin/java"];
 
     LAYOUTS
         .iter()
         .flat_map(|relative| {
-            [
-                root.join(relative),
-                root.join(format!("{relative}.exe")),
-            ]
+            [root.join(relative), root.join(format!("{relative}.exe"))]
         })
         .collect()
 }
@@ -1271,7 +1266,6 @@ async fn install_mojang_runtime(
         .await?,
     ))
 }
-
 
 // Validates JRE at a given at a given path
 pub async fn check_jre(path: PathBuf) -> crate::Result<JavaVersion> {

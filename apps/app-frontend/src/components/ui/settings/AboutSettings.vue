@@ -37,7 +37,7 @@ let longPressTimer: ReturnType<typeof window.setTimeout> | undefined
 let pressStart = { x: 0, y: 0 }
 let suppressNextMemberClick = false
 
-const licenseUrl = `${AxolotlBrandConfig.upstreamRepositoryUrl}/blob/main/LICENSE`
+const licenseUrl = `${AxolotlBrandConfig.repositoryUrl}/blob/main/apps/app-frontend/LICENSE`
 const copyingUrl = `${AxolotlBrandConfig.repositoryUrl}/blob/main/COPYING.md`
 const thirdPartyLicensesUrl = `${AxolotlBrandConfig.repositoryUrl}/tree/main/third-party/licenses`
 
@@ -159,10 +159,6 @@ const messages = defineMessages({
 		id: 'app.settings.about.version',
 		defaultMessage: 'Version {version}',
 	},
-	replayOnboarding: {
-		id: 'app.settings.about.replay-onboarding',
-		defaultMessage: 'Replay tour',
-	},
 	developmentTeam: {
 		id: 'app.settings.about.development-team',
 		defaultMessage: 'Development team',
@@ -222,6 +218,11 @@ const messages = defineMessages({
 	attribution: {
 		id: 'app.settings.about.attribution',
 		defaultMessage: 'SITMC Launcher is a modified version of the open-source Modrinth codebase.',
+	},
+	licenseRights: {
+		id: 'app.settings.about.license-rights',
+		defaultMessage:
+			'The desktop launcher is distributed under GPL-3.0-only, without warranty. You may copy and share it under the terms of the license.',
 	},
 	notAffiliated: {
 		id: 'app.settings.about.not-affiliated',
@@ -465,6 +466,9 @@ const projectLinks = [
 				</p>
 				<p class="m-0 mt-2 text-sm text-secondary">
 					{{ formatMessage(messages.notAffiliated) }}
+				</p>
+				<p class="m-0 mt-2 text-sm text-secondary">
+					{{ formatMessage(messages.licenseRights) }}
 				</p>
 			</div>
 			<div class="mt-3 flex flex-wrap gap-2">

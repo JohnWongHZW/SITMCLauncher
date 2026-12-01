@@ -23,6 +23,7 @@ import { get as getSettings } from '@/helpers/settings'
 
 import type { InstallJobSnapshot } from './install'
 import { removeInstanceCache } from './instance-cache'
+import { trackInstanceLaunch } from './instance-launch-state'
 import type {
 	CacheBehaviour,
 	ContentFile,
@@ -1198,7 +1199,22 @@ export async function resolveGcLaunchIntent(
 
 // Run Minecraft using an instance
 // Returns the process metadata plus an optional GC fallback report.
-export async function run(
+const instanceLaunches = new Map<string, Promise<InstanceRunResult>>()
+
+export function run(
+	instanceId: string,
+	serverAddress: string | null = null,
+): Promise<InstanceRunResult> {
+	const pending = instanceLaunches.get(instanceId)
+	if (pending) return pending
+	const request = trackInstanceLaunch(instanceId, () =>
+		launchMinecraft(instanceId, serverAddress),
+	).finally(() => instanceLaunches.delete(instanceId))
+	instanceLaunches.set(instanceId, request)
+	return request
+}
+
+async function launchMinecraft(
 	instanceId: string,
 	serverAddress: string | null = null,
 ): Promise<InstanceRunResult> {

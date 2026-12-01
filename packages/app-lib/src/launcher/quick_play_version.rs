@@ -98,7 +98,8 @@ impl QuickPlayServerVersion {
             .iter()
             .enumerate()
             .filter_map(|(index, version)| {
-                Self::boundary_for(&version.id).map(|boundary| (index, boundary))
+                Self::boundary_for(&version.id)
+                    .map(|boundary| (index, boundary))
             })
             .collect::<Vec<_>>();
 
@@ -123,13 +124,9 @@ impl QuickPlayServerVersion {
     }
 
     fn boundary_for(version: &str) -> Option<Self> {
-        [
-            Self::Builtin,
-            Self::BuiltinLegacy,
-            Self::Injected,
-        ]
-        .into_iter()
-        .find(|candidate| candidate.min_version() == Some(version))
+        [Self::Builtin, Self::BuiltinLegacy, Self::Injected]
+            .into_iter()
+            .find(|candidate| candidate.min_version() == Some(version))
     }
 }
 
@@ -139,7 +136,8 @@ impl QuickPlaySingleplayerVersion {
             .iter()
             .enumerate()
             .filter_map(|(index, version)| {
-                Self::boundary_for(&version.id).map(|boundary| (index, boundary))
+                Self::boundary_for(&version.id)
+                    .map(|boundary| (index, boundary))
             })
             .collect::<Vec<_>>();
 
@@ -206,8 +204,7 @@ mod tests {
     fn releases_newer_than_the_builtin_boundary_use_builtin_quick_play() {
         for id in ["26.3", "1.21.10", "1.21", "1.20"] {
             let versions = manifest();
-            let index =
-                versions.iter().position(|it| it.id == id).unwrap();
+            let index = versions.iter().position(|it| it.id == id).unwrap();
             let quick_play = QuickPlayVersion::find_version(index, &versions);
             assert_eq!(
                 quick_play.server,
@@ -248,7 +245,8 @@ mod tests {
     #[test]
     fn unknown_versions_assume_builtin_support() {
         let versions = manifest();
-        let quick_play = QuickPlayVersion::find_version(versions.len() + 5, &versions);
+        let quick_play =
+            QuickPlayVersion::find_version(versions.len() + 5, &versions);
         assert_eq!(quick_play, QuickPlayVersion::ASSUMED_MODERN);
     }
 }

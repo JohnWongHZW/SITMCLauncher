@@ -11,9 +11,7 @@
 
 use crate::state::instances::adapters::sqlite::content_rows;
 use crate::state::{ContentProvider, Instance, State};
-use crate::util::fetch::{
-    self, DownloadRequest, Integrity, ResourceClass,
-};
+use crate::util::fetch::{self, DownloadRequest, Integrity, ResourceClass};
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
@@ -41,7 +39,10 @@ impl InstanceFileRepair {
         self.outcome == InstanceFileRepairOutcome::Repaired
     }
 
-    fn failed(relative_path: impl Into<String>, message: impl Into<String>) -> Self {
+    fn failed(
+        relative_path: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
         Self {
             relative_path: relative_path.into(),
             outcome: InstanceFileRepairOutcome::Failed(message.into()),
@@ -89,7 +90,8 @@ pub async fn repair_instance_files(
             continue;
         };
 
-        let Some(full_path) = safe_instance_path(&instance_dir, &target.relative_path)
+        let Some(full_path) =
+            safe_instance_path(&instance_dir, &target.relative_path)
         else {
             results.push(InstanceFileRepair::failed(
                 &target.relative_path,
@@ -112,9 +114,13 @@ pub async fn repair_instance_files(
                 // Keep the recorded hash in step with the restored bytes so
                 // later content views and upgrades do not read the repair as a
                 // player edit.
-                if let Err(error) =
-                    refresh_recorded_file_hash(&instance.id, &full_path, target, &state)
-                        .await
+                if let Err(error) = refresh_recorded_file_hash(
+                    &instance.id,
+                    &full_path,
+                    target,
+                    &state,
+                )
+                .await
                 {
                     tracing::warn!(
                         path = %target.relative_path,
@@ -197,11 +203,13 @@ async fn restore_file(
         .files
         .iter()
         .find(|file| {
-            file.hashes
-                .get("sha1")
-                .is_some_and(|sha1| sha1.eq_ignore_ascii_case(&target.expected_sha1))
+            file.hashes.get("sha1").is_some_and(|sha1| {
+                sha1.eq_ignore_ascii_case(&target.expected_sha1)
+            })
         })
-        .or_else(|| version.files.iter().find(|file| file.filename == file_name))
+        .or_else(|| {
+            version.files.iter().find(|file| file.filename == file_name)
+        })
         .ok_or_else(|| {
             RestoreError::Unavailable(format!(
                 "Modrinth version {version_id} no longer offers {file_name}"
@@ -277,7 +285,10 @@ async fn refresh_recorded_file_hash(
 
 /// Resolves an instance-relative content path, refusing anything that would
 /// escape the instance directory.
-fn safe_instance_path(instance_dir: &Path, relative_path: &str) -> Option<PathBuf> {
+fn safe_instance_path(
+    instance_dir: &Path,
+    relative_path: &str,
+) -> Option<PathBuf> {
     let relative = Path::new(relative_path);
     if relative.is_absolute()
         || relative
@@ -291,7 +302,9 @@ fn safe_instance_path(instance_dir: &Path, relative_path: &str) -> Option<PathBu
 
 /// Collects the relative paths of the requested files, which the resource pack
 /// audit reports as file names only.
-pub fn resource_pack_relative_paths(pack_names: impl IntoIterator<Item = String>) -> Vec<String> {
+pub fn resource_pack_relative_paths(
+    pack_names: impl IntoIterator<Item = String>,
+) -> Vec<String> {
     let mut seen = HashSet::new();
     pack_names
         .into_iter()
@@ -370,7 +383,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn repair_targets_only_cover_present_pack_members_in_the_requested_directories() {
+    async fn repair_targets_only_cover_present_pack_members_in_the_requested_directories()
+     {
         let pool = repair_pool().await;
         sqlx::query(
             "INSERT INTO instances (id, applied_content_set_id) VALUES ('instance', 'set')",
@@ -442,8 +456,11 @@ mod tests {
             .await
         );
         assert!(
-            !file_matches(&directory.path().join("absent.zip"), &Integrity::sha1(sha1))
-                .await
+            !file_matches(
+                &directory.path().join("absent.zip"),
+                &Integrity::sha1(sha1)
+            )
+            .await
         );
     }
 

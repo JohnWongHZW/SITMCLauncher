@@ -1,11 +1,32 @@
 import { arrayBufferToBase64 } from '@modrinth/utils'
 import { invoke } from '@tauri-apps/api/core'
 
+import {
+	canDownscaleCapeForSociety,
+	type PngDimensions,
+	readPngDimensions,
+	SOCIETY_CAPE_MAX_HEIGHT,
+	SOCIETY_CAPE_MAX_WIDTH,
+} from './skin-png.ts'
+
+export {
+	canDownscaleCapeForSociety,
+	type PngDimensions,
+	readPngDimensions,
+	SOCIETY_CAPE_MAX_HEIGHT,
+	SOCIETY_CAPE_MAX_WIDTH,
+}
+
 export interface Cape {
 	id: string
 	name: string
 	texture: string
 	is_equipped: boolean
+}
+
+export interface SiteSkinLimits {
+	max_texture_width?: number | null
+	max_upload_file_size_kb?: number | null
 }
 
 export type SkinModel = 'CLASSIC' | 'SLIM' | 'UNKNOWN'
@@ -146,8 +167,111 @@ export function filterDefaultSkins(list: Skin[]) {
 		})
 }
 
+export async function validateLocalPngDataUrl(dataUrl: string): Promise<PngDimensions> {
+	return new Promise((resolve, reject) => {
+		const image = new Image()
+		let settled = false
+
+		function settle(result: PngDimensions | Error) {
+			if (settled) return
+			settled = true
+			window.clearTimeout(timeout)
+			image.onload = null
+			image.onerror = null
+			if (result instanceof Error) {
+				reject(result)
+			} else {
+				resolve(result)
+			}
+		}
+
+		const timeout = window.setTimeout(
+			() => settle(new Error('Timed out decoding the PNG image.')),
+			MODEL_TYPE_TIMEOUT_MS,
+		)
+
+		image.onload = () => {
+			if (image.naturalWidth < 1 || image.naturalHeight < 1) {
+				settle(new Error('Invalid PNG image.'))
+				return
+			}
+			settle({ width: image.naturalWidth, height: image.naturalHeight })
+		}
+		image.onerror = () => settle(new Error('Failed to decode the PNG image.'))
+		image.src = dataUrl
+	})
+}
+
+export async function resizeCapePngToMax(
+	dataUrl: string,
+	targetWidth = SOCIETY_CAPE_MAX_WIDTH,
+	targetHeight = SOCIETY_CAPE_MAX_HEIGHT,
+): Promise<Uint8Array> {
+	const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+		const img = new Image()
+		img.onload = () => resolve(img)
+		img.onerror = () => reject(new Error('Failed to decode the cape image for resizing.'))
+		img.src = dataUrl
+	})
+
+	const canvas = document.createElement('canvas')
+	canvas.width = targetWidth
+	canvas.height = targetHeight
+	const context = canvas.getContext('2d')
+	if (!context) {
+		throw new Error('Failed to create canvas rendering context.')
+	}
+	context.imageSmoothingEnabled = true
+	context.imageSmoothingQuality = 'high'
+	context.clearRect(0, 0, targetWidth, targetHeight)
+	context.drawImage(image, 0, 0, targetWidth, targetHeight)
+
+	const blob = await new Promise<Blob>((resolve, reject) => {
+		canvas.toBlob((result) => {
+			if (result) {
+				resolve(result)
+			} else {
+				reject(new Error('Failed to encode resized cape PNG.'))
+			}
+		}, 'image/png')
+	})
+
+	return new Uint8Array(await blob.arrayBuffer())
+}
+
 export async function get_available_capes(): Promise<Cape[]> {
 	return invoke('plugin:minecraft-skins|get_available_capes', {})
+}
+
+export async function get_society_skin_limits(): Promise<SiteSkinLimits | null> {
+	return invoke('plugin:minecraft-skins|get_society_skin_limits', {})
+}
+
+export async function equip_society_cape(capeId: string | null): Promise<void> {
+	await invoke('plugin:minecraft-skins|equip_society_cape', { capeId })
+}
+
+export async function equip_society_appearance(
+	skin: Skin | null,
+	changeCape: boolean,
+	capeId: string | null,
+): Promise<void> {
+	await invoke('plugin:minecraft-skins|equip_society_appearance', {
+		skin,
+		changeCape,
+		capeId,
+	})
+}
+
+export async function upload_society_cape(textureBlob: Uint8Array, name?: string): Promise<Cape> {
+	return invoke('plugin:minecraft-skins|upload_society_cape', {
+		textureBlob,
+		name: name?.trim() ? name.trim() : null,
+	})
+}
+
+export async function remove_society_cape(capeId: string): Promise<void> {
+	await invoke('plugin:minecraft-skins|remove_society_cape', { capeId })
 }
 
 export async function get_available_skins(): Promise<Skin[]> {
@@ -204,6 +328,31 @@ export async function get_normalized_skin_texture(skin: Skin): Promise<string> {
 	const data = await normalize_skin_texture(skin.texture, true)
 	const base64 = arrayBufferToBase64(data)
 	return `data:image/png;base64,${base64}`
+}
+
+const capePreviewTextures = new Map<string, Promise<string>>()
+
+export function get_cape_preview_texture(texture: string): Promise<string> {
+	const cached = capePreviewTextures.get(texture)
+	if (cached) return cached
+	const request = invoke<ArrayBuffer>('plugin:minecraft-skins|load_cape_preview_texture', {
+		texture,
+	})
+		.then(
+			(png) =>
+				new Promise<string>((resolve, reject) => {
+					const reader = new FileReader()
+					reader.onload = () => resolve(String(reader.result))
+					reader.onerror = () => reject(reader.error)
+					reader.readAsDataURL(new Blob([png], { type: 'image/png' }))
+				}),
+		)
+		.catch((error) => {
+			capePreviewTextures.delete(texture)
+			throw error
+		})
+	capePreviewTextures.set(texture, request)
+	return request
 }
 
 export async function normalize_skin_texture(

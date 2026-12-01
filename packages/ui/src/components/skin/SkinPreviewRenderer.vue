@@ -279,6 +279,7 @@ const {
 	onPointerDown,
 	onPointerMove,
 	onPointerUp,
+	setRotation,
 } = useSkinPreviewControls({
 	initialRotation: toRef(props, 'initialRotation'),
 	onClickWithoutDrag: () => {
@@ -403,6 +404,7 @@ const animatedModelGroupScale = computed<SkinPreviewTuple>(() => {
 defineExpose({
 	playAnimation,
 	playClickInteraction,
+	setRotation,
 	stopAnimations,
 	getAvailableAnimations,
 	getCurrentAnimation: () => currentAnimation.value,

@@ -385,7 +385,6 @@ import { useInstallJobNotifications } from '@/composables/browse/install-job-not
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import { SitmcConfig } from '@/config'
 import { sortMinecraftAccounts } from '@/helpers/accounts'
-import { trackEvent } from '@/helpers/analytics'
 import { get_default_user, remove_user, set_default_user, users as getUsers } from '@/helpers/auth'
 import { loading_listener, process_listener } from '@/helpers/events'
 import { get_many as getInstances } from '@/helpers/instance'
@@ -531,6 +530,10 @@ const messages = defineMessages({
 	noInstancesRunning: {
 		id: 'app.action-bar.no-instances-running',
 		defaultMessage: 'No instances running',
+	},
+	instanceRunning: {
+		id: 'app.action-bar.instance-running',
+		defaultMessage: '{name} is now running',
 	},
 	notifications: {
 		id: 'app.action-bar.notifications',
@@ -842,15 +845,51 @@ async function renderAccountHeads(accountList: MinecraftCredential[]) {
 }
 
 /**
- * Throws away the rendered head of the account wearing this skin so the chip and
- * the list re-render it from the texture that was just equipped.
+ * Immediately re-renders the active account's avatar from the newly equipped
+ * skin so the top-bar chip and account menu stay in sync right after applying
+ * a skin change, without waiting for the next profile poll.
  */
-function invalidateAccountHead(skin: Skin | null) {
+async function invalidateAccountHead(skin: Skin | null) {
 	const accountId = skin
 		? (selectedAccount.value?.account_id ??
 			accounts.value.find((account) => account.profile.name === skin.name)?.account_id)
 		: selectedAccount.value?.account_id
 	if (!accountId) return
+
+	const generation = ++accountRefreshGeneration
+
+	if (skin) {
+		accounts.value = accounts.value.map((account) =>
+			account.account_id === accountId
+				? {
+						...account,
+						profile: {
+							...account.profile,
+							skins: [
+								{
+									state: 'ACTIVE',
+									url: skin.texture,
+									variant: skin.variant,
+									textureKey: skin.texture_key,
+								},
+							],
+						},
+					}
+				: account,
+		)
+
+		const headUrl = await getPlayerHeadUrl(skin, { forceRefresh: true }).catch((error) => {
+			console.warn('Failed to refresh account head after skin change', error)
+			return null
+		})
+		if (generation !== accountRefreshGeneration) return
+		if (headUrl) {
+			const nextHeadUrls = new Map(accountHeadUrls.value)
+			nextHeadUrls.set(accountId, headUrl)
+			accountHeadUrls.value = nextHeadUrls
+			return
+		}
+	}
 
 	const nextHeadUrls = new Map(accountHeadUrls.value)
 	nextHeadUrls.delete(accountId)
@@ -918,7 +957,6 @@ async function removeAccount(account: MinecraftCredential) {
 	if (!selectedAccount.value && accounts.value.length > 0) {
 		await selectAccount(accounts.value[0])
 	}
-	trackEvent('AccountLogOut')
 }
 
 async function copyAccountUuid(account: MinecraftCredential) {
@@ -964,7 +1002,6 @@ function closeSignInGate() {
 async function completeSignIn() {
 	closeSignInGate()
 	await refreshAccount()
-	trackEvent('AccountLogIn')
 }
 
 async function openRegisterPage() {
@@ -975,19 +1012,34 @@ async function openSkinSite() {
 	await openUrl(SitmcConfig.site).catch(() => {})
 }
 
-const unlistenProcess = await process_listener(async () => {
-	await refresh()
-})
+const unlistenProcess = await process_listener(
+	async (event?: { event?: string; instance_id?: string; uuid?: string }) => {
+		await refresh()
+		if (event?.event === 'launched' && event.instance_id) {
+			const launchedProcess = currentProcesses.value.find(
+				(process) =>
+					(event.uuid && process.uuid === event.uuid) ||
+					process.instance_id === event.instance_id,
+			)
+			const instanceName =
+				launchedProcess?.instance.name ??
+				(await getInstances([event.instance_id])
+					.then((items) => items[0]?.name)
+					.catch(() => undefined)) ??
+				event.instance_id
+			notificationManager.addNotification({
+				type: 'success',
+				title: formatMessage(messages.instanceRunning, { name: instanceName }),
+				autoCloseMs: 2000,
+				transient: true,
+			})
+		}
+	},
+)
 
 const stop = async (process: RunningProcess) => {
 	try {
 		await killProcess(process.uuid).catch(handleError)
-
-		trackEvent('InstanceStop', {
-			loader: process.instance.loader,
-			game_version: process.instance.game_version,
-			source: 'AppBar',
-		})
 	} catch (e) {
 		console.error(e)
 	}

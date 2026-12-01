@@ -28,8 +28,8 @@ import type { HomeWidgetPlacement, HomeWidgetSize } from '@/components/home/home
 import { useHomeDashboardRuntime } from '@/components/home/home-dashboard-runtime'
 import InstanceIcon from '@/components/ui/InstanceIcon.vue'
 import { useMinecraftLaunchError } from '@/composables/useMinecraftLaunchError'
-import { trackEvent } from '@/helpers/analytics'
 import { kill, run } from '@/helpers/instance'
+import { useInstanceLaunchState } from '@/helpers/instance-launch-state'
 import type { GameInstance } from '@/helpers/types'
 import {
 	getWorldIdentifier,
@@ -53,6 +53,7 @@ const { formatMessage } = useVIntl()
 const formatRelativeTime = useRelativeTime()
 const handleMinecraftLaunchError = useMinecraftLaunchError()
 const runtime = useHomeDashboardRuntime()
+const launchState = useInstanceLaunchState()
 const { gameVersions, runningInstanceIds } = runtime
 const world = ref<World | null>(null)
 const starting = ref(false)
@@ -97,7 +98,13 @@ const serverData = computed(() =>
 		: undefined,
 )
 const isRunning = computed(() =>
-	instance.value ? runningInstanceIds.value.includes(instance.value.id) : false,
+	instance.value
+		? runningInstanceIds.value.includes(instance.value.id) ||
+			launchState.isRunning(instance.value.id)
+		: false,
+)
+const isStarting = computed(
+	() => starting.value || (!!instance.value && launchState.isStarting(instance.value.id)),
 )
 const versionLabel = computed(() => {
 	if (!instance.value) return ''
@@ -216,11 +223,6 @@ async function playInstance(targetInstance: GameInstance) {
 	starting.value = true
 	try {
 		await run(targetInstance.id)
-		trackEvent('InstanceStart', {
-			loader: targetInstance.loader,
-			game_version: targetInstance.game_version,
-			source: 'HomeInstanceWidget',
-		})
 	} catch (error) {
 		const handled = await handleMinecraftLaunchError(error, {
 			instance_id: targetInstance.id,
@@ -241,11 +243,6 @@ async function playWorld() {
 		} else {
 			await start_join_singleplayer_world(instance.value.id, world.value.path)
 		}
-		trackEvent('InstanceStart', {
-			loader: instance.value.loader,
-			game_version: instance.value.game_version,
-			source: 'HomeShortcutWidget',
-		})
 	} catch (error) {
 		const handled = await handleMinecraftLaunchError(error, {
 			instance_id: instance.value.id,
@@ -371,10 +368,10 @@ watch(
 					<ButtonStyled v-else circular size="small" color="brand">
 						<button
 							v-tooltip="playTooltip"
-							:disabled="starting || !supportsQuickPlay"
+							:disabled="isStarting || !supportsQuickPlay"
 							@click="playShortcut"
 						>
-							<SpinnerIcon v-if="starting" class="animate-spin" />
+							<SpinnerIcon v-if="isStarting" class="animate-spin" />
 							<PlayIcon v-else class="translate-x-px" />
 						</button>
 					</ButtonStyled>

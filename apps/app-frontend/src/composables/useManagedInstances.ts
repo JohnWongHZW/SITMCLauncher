@@ -2,6 +2,7 @@ import { getVersion } from '@tauri-apps/api/app'
 import { computed, ref } from 'vue'
 
 import { SitmcConfig } from '@/config'
+import { instance_listener } from '@/helpers/events'
 import type {
 	ManagedInstanceAction,
 	ManagedInstanceRecord,
@@ -15,7 +16,7 @@ import {
 	managed_sync,
 	managedOptionalActions,
 	managedRequiredActions,
-	refreshManagedInstanceIds,
+	updateRequiredManagedInstanceIds,
 } from '@/helpers/managed'
 import { compareSemanticVersions } from '@/helpers/version-compatibility'
 
@@ -31,6 +32,8 @@ const records = ref<ManagedInstanceRecord[]>([])
 const totalUpdates = ref(0)
 const completedUpdates = ref(0)
 const updatingName = ref<string | null>(null)
+const installingServerIds = ref(new Set<string>())
+const optionalInstalls = new Map<string, Promise<string | null>>()
 /** Minimum launcher version the server demands, while this build is below it. */
 const launcherUpdateRequired = ref<string | null>(null)
 
@@ -56,9 +59,13 @@ const downloadsAllowed = ref(false)
  */
 const failedAt = new Map<string, number>()
 const RETRY_COOLDOWN_MS = 15 * 60 * 1000
+const FOCUS_SYNC_COOLDOWN_MS = 30 * 1000
 
-let inFlight: Promise<void> | null = null
+let inFlight: Promise<void | string | null> | null = null
+let inFlightForced = false
 let syncedThisSession = false
+let lastSyncedAt = 0
+let recordsRequest = 0
 
 const isBusy = computed(() => state.value === 'syncing' || state.value === 'updating')
 
@@ -86,7 +93,18 @@ const retiredRecords = computed(() => records.value.filter((record) => record.re
  * until the player asks for them. They are keyed by the server's instance id so
  * the panel can look one up while rendering a record.
  */
-const optionalActions = computed(() => (report.value ? managedOptionalActions(report.value) : []))
+const optionalActions = computed(() => {
+	if (!report.value) return []
+	const listed = new Map(records.value.map((record) => [record.server_instance_id, record]))
+	return managedOptionalActions({
+		...report.value,
+		instances: report.value.instances.map((entry) => {
+			const record = listed.get(entry.spec.id)
+			if (record?.instance_id !== '') return entry
+			return { ...entry, action: 'create', instance_id: null, applied_revision: null }
+		}),
+	})
+})
 
 const optionalActionsByServerId = computed(
 	() => new Map(optionalActions.value.map((action) => [action.spec.id, action])),
@@ -102,10 +120,11 @@ const specsById = computed(() => {
 })
 
 async function refreshRecords(): Promise<void> {
-	records.value = await managed_list()
-	// Keeps the "this instance belongs to the server" set in step with the
-	// records, so the instance menus never offer to delete a managed instance.
-	await refreshManagedInstanceIds()
+	const request = ++recordsRequest
+	const updated = await managed_list()
+	if (request !== recordsRequest) return
+	records.value = updated
+	updateRequiredManagedInstanceIds(records.value)
 }
 
 /**
@@ -149,15 +168,31 @@ const SYNC_INTERVAL_MS = 5 * 60 * 1000
 let syncTimer: ReturnType<typeof setInterval> | null = null
 let focusSyncAttached = false
 
+function syncOnForeground() {
+	if (Date.now() - lastSyncedAt < FOCUS_SYNC_COOLDOWN_MS) return
+	void syncNow()
+}
+
 function attachFocusSync() {
 	if (focusSyncAttached || typeof window === 'undefined') return
 	focusSyncAttached = true
 	// Coming back to the window is the moment a player is most likely to press
 	// launch, and the cheapest moment to make sure the revisions are current.
-	window.addEventListener('focus', () => void syncNow())
+	// Throttle rapid Alt-Tab focus/visibility bursts so the header does not flicker.
+	window.addEventListener('focus', syncOnForeground)
 	document.addEventListener('visibilitychange', () => {
-		if (document.visibilityState === 'visible') void syncNow()
+		if (document.visibilityState === 'visible') syncOnForeground()
 	})
+	void instance_listener(({ event, instance_id }) => {
+		if (event !== 'removed') return
+		if (!records.value.some((record) => record.instance_id === instance_id)) return
+		++recordsRequest
+		records.value = records.value.map((record) =>
+			record.instance_id === instance_id ? { ...record, instance_id: '', revision: 0 } : record,
+		)
+		updateRequiredManagedInstanceIds(records.value)
+		void refresh()
+	}).catch(console.warn)
 }
 
 function startPeriodicSync() {
@@ -217,6 +252,7 @@ async function runSync(force = false): Promise<void> {
 	}
 
 	syncedThisSession = true
+	lastSyncedAt = Date.now()
 }
 
 /** Whether a failed instance may be attempted again yet. */
@@ -246,22 +282,29 @@ async function syncNow(force = false): Promise<void> {
 	if (!manifestUrl || state.value === 'unconfigured') return
 	startPeriodicSync()
 	if (inFlight) {
+		const alreadyForced = inFlightForced
 		await inFlight
-		return
+		// If the caller explicitly asked for a forced retry while a passive
+		// background sync was running, follow up instead of dropping the retry.
+		if (!force || alreadyForced || inFlight) {
+			return
+		}
 	}
 
+	inFlightForced = force
 	const run = runSync(force)
+		.catch(async (syncError) => {
+			error.value = describeFailure(syncError)
+			state.value = 'error'
+			await refreshRecords().catch(() => {})
+		})
+		.finally(() => {
+			updatingName.value = null
+			inFlight = null
+			inFlightForced = false
+		})
 	inFlight = run
-	try {
-		await run
-	} catch (syncError) {
-		error.value = syncError instanceof Error ? syncError.message : String(syncError)
-		state.value = 'error'
-		await refreshRecords().catch(() => {})
-	} finally {
-		updatingName.value = null
-		inFlight = null
-	}
+	await run
 }
 
 /**
@@ -310,20 +353,57 @@ async function refresh(): Promise<void> {
  * its button calls. The records are re-read afterwards because installing binds
  * a new local instance to the society instance.
  */
-async function installOptional(action: ManagedInstanceAction): Promise<void> {
-	state.value = 'updating'
-	updatingName.value = action.spec.name
+async function installOptional(serverInstanceId: string): Promise<string | null> {
+	const existing = optionalInstalls.get(serverInstanceId)
+	if (existing) return existing
+	installingServerIds.value.add(serverInstanceId)
+	const install = installOptionalAfterSync(serverInstanceId).finally(() => {
+		installingServerIds.value.delete(serverInstanceId)
+		optionalInstalls.delete(serverInstanceId)
+	})
+	optionalInstalls.set(serverInstanceId, install)
+	return install
+}
+
+async function installOptionalAfterSync(serverInstanceId: string): Promise<string | null> {
+	while (inFlight) await inFlight
+	const action = optionalActionsByServerId.value.get(serverInstanceId)
+	if (!action) {
+		const record = activeRecords.value.find(
+			(record) => record.server_instance_id === serverInstanceId,
+		)
+		return record?.instance_id || null
+	}
+
+	return runOptionalInstall(action)
+}
+
+async function runOptionalInstall(action: ManagedInstanceAction): Promise<string | null> {
 	error.value = null
 
 	try {
-		await applyManagedInstanceAction(action)
+		const instanceId = await applyManagedInstanceAction(action)
+		if (report.value) {
+			report.value = {
+				...report.value,
+				instances: report.value.instances.map((entry) =>
+					entry.spec.id === action.spec.id
+						? {
+								...entry,
+								instance_id: instanceId,
+								applied_revision: action.spec.revision,
+								action: 'current',
+							}
+						: entry,
+				),
+			}
+		}
 		await refreshRecords()
-		state.value = 'ready'
+		return instanceId
 	} catch (installError) {
-		error.value = installError instanceof Error ? installError.message : String(installError)
-		state.value = 'error'
-	} finally {
-		updatingName.value = null
+		error.value = describeFailure(installError)
+		await refreshRecords().catch(() => {})
+		return null
 	}
 }
 
@@ -351,6 +431,7 @@ export function useManagedInstances() {
 		ensureSynced,
 		refresh,
 		installOptional,
+		installingServerIds,
 		stopPeriodicSync,
 	}
 }

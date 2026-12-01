@@ -140,8 +140,7 @@ const freeContentRows = computed(() =>
 	}, 0),
 )
 const freeCanvasHeight = computed(() => {
-	if (!props.config.widgets.length) return 0
-	return Math.max(480, freeContentRows.value * freeGridRowPitch)
+	return Math.max(0, freeContentRows.value * freeGridRowPitch - HOME_WIDGET_GRID_GAP)
 })
 const dashboardGridStyle = computed(() =>
 	isFreeLayout.value
@@ -730,7 +729,7 @@ defineExpose({ openWidgetPicker, setLayout })
 	pointer-events: none;
 }
 
-.home-dashboard-grid.is-free.has-widgets {
+.home-dashboard-grid.is-free.is-editing.has-widgets {
 	min-height: 30rem;
 }
 

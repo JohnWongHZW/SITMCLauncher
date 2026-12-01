@@ -67,7 +67,14 @@ async fn remove_instance_with_policy(
 
     let jobs = crate::install::store::mark_instance_deleted(instance_id, state)
         .await?;
-    instance_rows::delete_instance_by_id(&instance.id, &state.pool).await?;
+    let mut transaction = state.pool.begin().await?;
+    sqlx::query("UPDATE managed_instances SET instance_id = '', revision = 0 WHERE instance_id = ?")
+        .bind(instance_id)
+        .execute(&mut *transaction)
+        .await?;
+    instance_rows::delete_instance_by_id(&instance.id, &mut *transaction)
+        .await?;
+    transaction.commit().await?;
     config_sync::remove_config_file(&state.directories, &instance.path).await?;
     for job in jobs {
         if let Err(error) =

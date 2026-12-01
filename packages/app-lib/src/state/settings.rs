@@ -204,13 +204,6 @@ pub struct Settings {
     pub version: usize,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
-pub struct PrivacySettings {
-    pub telemetry: bool,
-    pub discord_rpc: bool,
-    pub consent_version: u32,
-}
-
 fn default_true() -> bool {
     true
 }

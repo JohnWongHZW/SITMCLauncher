@@ -9,22 +9,22 @@
 //!
 //! Endpoints (see `docs/launcher-protocol.md` §7):
 //! - `GET  {site}/api/launcher/skins?player=<name>`
-//! - `POST {site}/api/launcher/skins?player=<name>&type=<steve|alex>&name=<label>`
+//! - `POST {site}/api/launcher/skins?player=<name>&type=<steve|alex|cape>&name=<label>`
 //!   with the PNG as the request body
 //! - `PUT  {site}/api/launcher/skins/equip` with `{player, skin?, cape?}`
 //! - `DELETE {site}/api/launcher/skins` with `{player, tid}`
 
 use bytes::Bytes;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex as AsyncMutex;
 use url::Url;
 
+use crate::ErrorKind;
 use crate::sitmc;
 use crate::state::{Credentials, MinecraftSkinVariant};
 use crate::util::fetch::INSECURE_REQWEST_CLIENT;
-use crate::ErrorKind;
 
 use super::{Cape, Skin, SkinSource};
 
@@ -49,11 +49,21 @@ struct SitePlayerView {
     cape: Option<SiteTextureView>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct SiteSkinLimits {
+    #[serde(default)]
+    pub max_texture_width: Option<u32>,
+    #[serde(default)]
+    pub max_upload_file_size_kb: Option<u32>,
+}
+
 #[derive(Debug, Deserialize)]
 struct SiteSkinsResponse {
     player: SitePlayerView,
     #[serde(default)]
     textures: Vec<SiteTextureView>,
+    #[serde(default)]
+    limits: Option<SiteSkinLimits>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -89,7 +99,11 @@ impl SiteTextureView {
             .map(Arc::new)
     }
 
-    fn into_skin(self, equipped: bool, cape_id: Option<uuid::Uuid>) -> Option<Skin> {
+    fn into_skin(
+        self,
+        equipped: bool,
+        cape_id: Option<uuid::Uuid>,
+    ) -> Option<Skin> {
         let texture_key = Arc::from(self.tid.to_string());
         let name = Arc::from(self.name.as_str());
         let variant = self.variant();
@@ -136,6 +150,7 @@ pub struct SiteSkins {
     pub equipped_cape_tid: Option<i64>,
     pub skins: Vec<Skin>,
     pub capes: Vec<Cape>,
+    pub limits: Option<SiteSkinLimits>,
 }
 
 impl Clone for SiteSkins {
@@ -146,6 +161,7 @@ impl Clone for SiteSkins {
             equipped_cape_tid: self.equipped_cape_tid,
             skins: self.skins.clone(),
             capes: self.capes.clone(),
+            limits: self.limits.clone(),
         }
     }
 }
@@ -171,14 +187,21 @@ static CACHE: Mutex<Option<(String, Instant, SiteSkins)>> = Mutex::new(None);
 /// A listing already on its way to the site, so the cape and skin readers that
 /// both run while a page mounts share one request instead of spending the
 /// account's throttle budget twice.
-static IN_FLIGHT: LazyLock<AsyncMutex<Option<(String, tokio::sync::broadcast::Sender<Result<SiteSkins, String>>)>>> =
-    LazyLock::new(|| AsyncMutex::new(None));
+static IN_FLIGHT: LazyLock<
+    AsyncMutex<
+        Option<(
+            String,
+            tokio::sync::broadcast::Sender<Result<SiteSkins, String>>,
+        )>,
+    >,
+> = LazyLock::new(|| AsyncMutex::new(None));
 
 fn cached_skins(player_name: &str) -> Option<SiteSkins> {
     let guard = CACHE.lock().ok()?;
     let (name, fetched_at, skins) = guard.as_ref()?;
 
-    (name == player_name && fetched_at.elapsed() < CACHE_TTL).then(|| skins.clone())
+    (name == player_name && fetched_at.elapsed() < CACHE_TTL)
+        .then(|| skins.clone())
 }
 
 fn store_skins(player_name: &str, skins: &SiteSkins) {
@@ -339,8 +362,10 @@ async fn list_skins(
         return Err(error);
     }
     let body: SiteSkinsResponse = response.json().await.map_err(|error| {
-        ErrorKind::OtherError(format!("Skin site returned invalid JSON: {error}"))
-            .as_error()
+        ErrorKind::OtherError(format!(
+            "Skin site returned invalid JSON: {error}"
+        ))
+        .as_error()
     })?;
 
     let cape_tid = body.player.cape.as_ref().map(|cape| cape.tid);
@@ -368,7 +393,14 @@ async fn list_skins(
         .filter_map(|texture| {
             let equipped = !found_equipped && Some(texture.tid) == skin_tid;
             found_equipped |= equipped;
-            texture.into_skin(equipped, if equipped { cape_tid.map(cape_id) } else { None })
+            texture.into_skin(
+                equipped,
+                if equipped {
+                    cape_tid.map(cape_id)
+                } else {
+                    None
+                },
+            )
         })
         .collect::<Vec<_>>();
 
@@ -378,6 +410,7 @@ async fn list_skins(
         equipped_cape_tid: cape_tid,
         skins,
         capes,
+        limits: body.limits,
     };
     store_skins(&skins.player_name, &skins);
 
@@ -413,7 +446,9 @@ pub async fn upload_skin(
     let token = access_token(credentials)?.to_string();
     let texture_type = match variant {
         MinecraftSkinVariant::Slim => "alex",
-        MinecraftSkinVariant::Classic | MinecraftSkinVariant::Unknown => "steve",
+        MinecraftSkinVariant::Classic | MinecraftSkinVariant::Unknown => {
+            "steve"
+        }
     };
     let response = bounded(
         INSECURE_REQWEST_CLIENT
@@ -433,8 +468,10 @@ pub async fn upload_skin(
         return Err(site_error(response).await);
     }
     let body: SiteUploadResponse = response.json().await.map_err(|error| {
-        ErrorKind::OtherError(format!("Skin site returned invalid JSON: {error}"))
-            .as_error()
+        ErrorKind::OtherError(format!(
+            "Skin site returned invalid JSON: {error}"
+        ))
+        .as_error()
     })?;
     // a new texture belongs in the next listing
     invalidate_skins();
@@ -444,6 +481,48 @@ pub async fn upload_skin(
         name: body.texture.name.clone(),
         texture: body.texture.texture_url(),
         variant: body.texture.variant(),
+    })
+}
+
+/// Uploads a cape PNG to the character's closet on the skin site (or reuses an
+/// identical texture the site already stores).
+pub async fn upload_cape(
+    credentials: &Credentials,
+    texture_blob: &Bytes,
+    name: &str,
+) -> crate::Result<Cape> {
+    let token = access_token(credentials)?.to_string();
+    let response = bounded(
+        INSECURE_REQWEST_CLIENT
+            .post(endpoint("/api/launcher/skins"))
+            .query(&[
+                ("player", credentials.offline_profile.name.as_str()),
+                ("type", "cape"),
+                ("name", name),
+            ])
+            .bearer_auth(token)
+            .header("Content-Type", "image/png")
+            .body(texture_blob.to_vec())
+            .send(),
+    )
+    .await?;
+    if !response.status().is_success() {
+        return Err(site_error(response).await);
+    }
+    let body: SiteUploadResponse = response.json().await.map_err(|error| {
+        ErrorKind::OtherError(format!(
+            "Skin site returned invalid JSON: {error}"
+        ))
+        .as_error()
+    })?;
+    invalidate_skins();
+
+    body.texture.into_cape(false).ok_or_else(|| {
+        ErrorKind::OtherError(
+            "The skin site did not return a usable cape texture URL"
+                .to_string(),
+        )
+        .as_error()
     })
 }
 
@@ -470,6 +549,7 @@ pub async fn delete_texture(
         return Err(site_error(response).await);
     }
     invalidate_skins();
+    credentials.invalidate_online_profile().await;
 
     Ok(())
 }
@@ -483,7 +563,11 @@ pub struct UploadedSkin {
 }
 
 impl UploadedSkin {
-    pub fn into_skin(self, equipped: bool, cape_id: Option<uuid::Uuid>) -> Option<Skin> {
+    pub fn into_skin(
+        self,
+        equipped: bool,
+        cape_id: Option<uuid::Uuid>,
+    ) -> Option<Skin> {
         Some(Skin {
             texture_key: Arc::from(self.tid.to_string()),
             name: Some(Arc::from(self.name.as_str())),
@@ -542,6 +626,9 @@ pub async fn equip_texture(
         return Err(site_error(response).await);
     }
     invalidate_skins();
+    if skin_tid.is_some() {
+        credentials.invalidate_online_profile().await;
+    }
 
     Ok(())
 }
@@ -575,7 +662,9 @@ mod tests {
             let cape = Cape {
                 id: cape_id(tid),
                 name: Arc::from("Cape"),
-                texture: Arc::new(Url::parse("https://skin.sitmc.club/textures/x").unwrap()),
+                texture: Arc::new(
+                    Url::parse("https://skin.sitmc.club/textures/x").unwrap(),
+                ),
                 is_equipped: true,
             };
             assert_eq!(cape_texture_id(&cape), Some(tid));
@@ -587,5 +676,42 @@ mod tests {
         assert_eq!(tid_of("12"), Some(12));
         assert_eq!(tid_of("local-abc"), None);
         assert_eq!(tid_of("0"), None);
+    }
+
+    #[test]
+    fn uploaded_cape_view_converts_with_round_trippable_id() {
+        let view = SiteTextureView {
+            tid: 545,
+            name: "Club Cape".to_string(),
+            type_: "cape".to_string(),
+            model: None,
+            url: Some("https://skin.sitmc.club/textures/abc123".to_string()),
+        };
+        assert!(view.is_cape());
+        let cape = view.into_cape(false).expect("cape should convert");
+        assert_eq!(cape_texture_id(&cape), Some(545));
+        assert_eq!(cape.name.as_ref(), "Club Cape");
+        assert!(!cape.is_equipped);
+    }
+
+    #[test]
+    fn site_skins_response_parses_with_and_without_limits() {
+        let legacy: SiteSkinsResponse = serde_json::from_str(
+            r#"{"player":{"name":"Steve","skin":null,"cape":null},"textures":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.limits, None);
+
+        let updated: SiteSkinsResponse = serde_json::from_str(
+            r#"{"player":{"name":"Steve","skin":null,"cape":null},"textures":[],"limits":{"max_texture_width":8192,"max_upload_file_size_kb":2048}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            updated.limits,
+            Some(SiteSkinLimits {
+                max_texture_width: Some(8192),
+                max_upload_file_size_kb: Some(2048),
+            })
+        );
     }
 }

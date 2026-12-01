@@ -27,12 +27,9 @@ import {
 	useVIntl,
 } from '@modrinth/ui'
 import type { Component } from 'vue'
-import { computed, inject, ref, watch } from 'vue'
-import { type RouteLocationRaw, useRouter } from 'vue-router'
+import { computed, ref, watch } from 'vue'
 
 import type { EditableGameSetting, GameSettingCategory } from '@/helpers/game-options'
-import { injectInstanceSettings } from '@/pages/instance/components/settings-modal/instance-settings-context'
-import { appSettingsModalContextKey } from '@/providers/app-settings-modal'
 
 import {
 	canonicalValueText,
@@ -59,9 +56,6 @@ const emit = defineEmits<{
 }>()
 
 const { formatMessage } = useVIntl()
-const router = useRouter()
-const appSettingsModal = inject(appSettingsModalContextKey, null)
-const instanceSettings = injectInstanceSettings(null)
 
 const messages = defineMessages({
 	title: {
@@ -325,18 +319,6 @@ async function saveBeforeClose() {
 	modal.value?.hide()
 }
 
-async function openSource(location: RouteLocationRaw) {
-	if (isDirty.value || saving.value) return
-	if (appSettingsModal && !appSettingsModal.close()) return
-	allowClose = true
-	modal.value?.hide()
-	if (instanceSettings?.closeModal) {
-		instanceSettings.closeModal(() => void router.push(location))
-	} else {
-		await router.push(location)
-	}
-}
-
 function toggleVisibleSync() {
 	const enabled = !allCategorySettingsSynced.value
 	const candidates = enabled ? enableCandidates.value : disableCandidates.value
@@ -446,8 +428,6 @@ defineExpose({ show, hide })
 							:locale-label="localeLabels[setting.option_id]"
 							:keybind-conflicts="keybindConflicts.get(setting.option_id)"
 							:show-sync-toggle="!isLocalEditor"
-							:source-navigation-disabled="isDirty || saving"
-							@open-source="openSource"
 							@update:sync-enabled="setSyncEnabled([setting.option_id], $event)"
 							@update:canonical-value="setCanonicalValue(setting.option_id, $event)"
 						/>

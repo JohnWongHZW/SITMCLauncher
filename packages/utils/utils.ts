@@ -285,7 +285,12 @@ export function getPingLevel(ping: number) {
 
 export function arrayBufferToBase64(buffer: Uint8Array | ArrayBuffer): string {
 	const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer)
-	return btoa(String.fromCharCode(...bytes))
+	const CHUNK_SIZE = 0x8000
+	let binary = ''
+	for (let offset = 0; offset < bytes.length; offset += CHUNK_SIZE) {
+		binary += String.fromCharCode(...bytes.subarray(offset, offset + CHUNK_SIZE))
+	}
+	return btoa(binary)
 }
 export const DEFAULT_CREDIT_EMAIL_MESSAGE =
 	"We're really sorry about the recent issues with your server."

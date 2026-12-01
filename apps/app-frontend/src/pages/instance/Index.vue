@@ -153,8 +153,8 @@
 								{{ formatMessage(commonMessages.repairButton) }}
 							</button>
 						</ButtonStyled>
-						<ButtonStyled v-else-if="playing === true" color="red" size="large">
-							<button :disabled="stopping" @click="stopInstance('InstancePage')">
+						<ButtonStyled v-else-if="isPlaying === true" color="red" size="large">
+							<button :disabled="stopping" @click="stopInstance">
 								<StopCircleIcon />
 								{{
 									stopping
@@ -164,17 +164,17 @@
 							</button>
 						</ButtonStyled>
 						<ButtonStyled
-							v-else-if="playing === false && loading === false && !isServerInstance"
+							v-else-if="isPlaying === false && isStarting === false && !isServerInstance"
 							color="brand"
 							size="large"
 						>
-							<button @click="startInstance('InstancePage')">
+							<button @click="startInstance">
 								<PlayIcon />
 								{{ formatMessage(commonMessages.playButton) }}
 							</button>
 						</ButtonStyled>
 						<div
-							v-else-if="playing === false && loading === false && isServerInstance"
+							v-else-if="isPlaying === false && isStarting === false && isServerInstance"
 							class="joined-buttons"
 						>
 							<ButtonStyled color="brand" size="large">
@@ -192,7 +192,7 @@
 										},
 										{
 											id: 'launch_instance',
-											action: () => startInstance('InstancePage'),
+											action: startInstance,
 										},
 									]"
 								>
@@ -212,7 +212,7 @@
 							</ButtonStyled>
 						</div>
 						<ButtonStyled
-							v-else-if="loading === true && playing === false"
+							v-else-if="isStarting === true && isPlaying === false"
 							color="brand"
 							size="large"
 						>
@@ -295,12 +295,12 @@
 							:instance="instance"
 							:options="options"
 							:offline="offline"
-							:playing="playing"
+							:playing="isPlaying"
 							:installed="instance.install_stage !== 'installed'"
 							:is-server-instance="isServerInstance"
 							:open-settings="() => settingsModal?.show(1)"
 							@play="updatePlayState"
-							@stop="() => stopInstance('InstanceSubpage')"
+							@stop="stopInstance"
 						></component>
 					</Suspense>
 				</template>
@@ -366,6 +366,7 @@ import {
 	TerminalSquareIcon,
 	UpdatedIcon,
 	UserPlusIcon,
+	WorldIcon,
 	XIcon,
 } from '@modrinth/assets'
 import {
@@ -406,7 +407,6 @@ import { useMinecraftLaunchError } from '@/composables/useMinecraftLaunchError'
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import { postUpgradeNoticeQueryKey, usePostUpgradeNotice } from '@/composables/usePostUpgradeNotice'
 import { useSymlinkWarningDismiss } from '@/composables/useSymlinkWarningDismiss'
-import { trackEvent } from '@/helpers/analytics'
 import { get_project_v3 } from '@/helpers/cache.js'
 import { instance_listener, process_listener } from '@/helpers/events'
 import { install_existing_instance, install_pack_to_existing_instance } from '@/helpers/install'
@@ -419,6 +419,7 @@ import {
 	run,
 } from '@/helpers/instance'
 import { getDisplayInstanceIcon } from '@/helpers/instance-icons'
+import { useInstanceLaunchState } from '@/helpers/instance-launch-state'
 import { get_by_instance_id } from '@/helpers/process'
 import type { GameInstance } from '@/helpers/types'
 import { createInstanceShortcut, showInstanceInFolder } from '@/helpers/utils.js'
@@ -502,6 +503,9 @@ const postUpgradeNotice = computed(() => postUpgradeNoticeQuery.data.value ?? nu
 const symlinkWarning = useSymlinkWarningDismiss(instanceId)
 const playing = ref(false)
 const loading = ref(false)
+const launchState = useInstanceLaunchState()
+const isPlaying = computed(() => playing.value || launchState.isRunning(props.id))
+const isStarting = computed(() => loading.value || launchState.isStarting(props.id))
 const launchElapsedSeconds = ref(0)
 const subpagePending = ref(false)
 const stopping = ref(false)
@@ -672,6 +676,11 @@ const tabs = computed(() => [
 		icon: BoxesIcon,
 	},
 	{
+		label: formatMessage(messages.worldsTab),
+		href: `${basePath.value}/worlds`,
+		icon: WorldIcon,
+	},
+	{
 		label: formatMessage(messages.logsTab),
 		href: `${basePath.value}/logs`,
 		icon: TerminalSquareIcon,
@@ -700,8 +709,8 @@ watch(
 
 const options = ref<InstanceType<typeof ContextMenu> | null>(null)
 
-const startInstance = async (context: string) => {
-	if (!instance.value) return
+const startInstance = async () => {
+	if (!instance.value || isPlaying.value || isStarting.value) return
 
 	loading.value = true
 	launchElapsedSeconds.value = 0
@@ -734,26 +743,15 @@ const startInstance = async (context: string) => {
 		launchElapsedTimer = undefined
 		loading.value = false
 	}
-
-	trackEvent('InstanceStart', {
-		loader: instance.value.loader,
-		game_version: instance.value.game_version,
-		source: context,
-	})
 }
 
-const stopInstance = async (context: string) => {
+const stopInstance = async () => {
 	stopping.value = true
 	await kill(props.id).catch(handleError)
 	stopping.value = false
 	playing.value = false
 
 	if (!instance.value) return
-	trackEvent('InstanceStop', {
-		loader: instance.value.loader,
-		game_version: instance.value.game_version,
-		source: context,
-	})
 }
 
 const handlePlayServer = async () => {
@@ -835,10 +833,10 @@ const handleRightClick = (event: MouseEvent) => {
 const handleOptionsClick = async (args: { option: string; item: unknown }) => {
 	switch (args.option) {
 		case 'play':
-			await startInstance('InstancePageContextMenu')
+			await startInstance()
 			break
 		case 'stop':
-			await stopInstance('InstancePageContextMenu')
+			await stopInstance()
 			break
 		case 'edit':
 			settingsModal.value?.show()

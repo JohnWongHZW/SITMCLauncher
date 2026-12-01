@@ -26,6 +26,9 @@
 					"url": "https://skin.sitmc.club/*"
 				},
 				{
+					"url": "https://*.sitmc.club/*"
+				},
+				{
 					"url": "https://modrinth.com/*"
 				},
 				{
@@ -36,12 +39,6 @@
 				},
 				{
 					"url": "https://api.mclo.gs/*"
-				},
-				{
-					"url": "https://fill.papermc.io/*"
-				},
-				{
-					"url": "https://api.papermc.io/*"
 				},
 				{
 					"url": "https://piston-meta.mojang.com/*"
@@ -57,24 +54,6 @@
 				},
 				{
 					"url": "https://maven.minecraftforge.net/*"
-				},
-				{
-					"url": "https://api.purpurmc.org/*"
-				},
-				{
-					"url": "https://update.axlmc.org/*"
-				},
-				{
-					"url": "http://localhost:8000/*"
-				},
-				{
-					"url": "http://127.0.0.1:8000/*"
-				},
-				{
-					"url": "http://*.taila228c5.ts.net/*"
-				},
-				{
-					"url": "https://*.taila228c5.ts.net/*"
 				},
 				{
 					"url": "https://mod.mcimirror.top/*"
@@ -151,33 +130,22 @@
 		"logs:default",
 		"metadata:default",
 		"minecraft-skins:default",
-		"mod-translation:default",
 		"instance:default",
 		"install:default",
 		"process:default",
 		"cache:default",
 		"content-search:default",
-		"content-favorites:default",
 		"curseforge:default",
-		"mcarchive:default",
-		"datapacks:default",
 		"feishu:default",
 		"files:default",
 		"settings:default",
-		"seed-map:default",
-		"schematic-preview:default",
 		"shortcuts:default",
 		"tags:default",
 		"ai:default",
-		"translation:default",
 		"storage:default",
 		"system-accent:default",
 		"utils:default",
 		"worlds:default",
-		"drop:default",
-		"terracotta:default",
-		"multiplayer:default",
-		"servers:default",
-		"planet-minecraft:default"
+		"drop:default"
 	]
 }

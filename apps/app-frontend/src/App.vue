@@ -69,7 +69,6 @@ import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 
 import { type RouteLocationNormalizedLoaded, RouterView, useRoute, useRouter } from 'vue-router'
 
 import { getAnnouncementByVersion } from '@/announcements/catalog'
-import InstanceExportModal from '@/components/lab/recipe-generator/InstanceExportModal.vue'
 import UpdateAnnouncementModal from '@/components/ui/announcement/UpdateAnnouncementModal.vue'
 import AppActionBar from '@/components/ui/AppActionBar.vue'
 import AxolotlLogo from '@/components/ui/AxolotlLogo.vue'
@@ -84,14 +83,13 @@ import MinecraftCrashModal from '@/components/ui/MinecraftCrashModal.vue'
 import AuthGrantFlowWaitModal from '@/components/ui/modal/AuthGrantFlowWaitModal.vue'
 import CommunityAnnouncementModal from '@/components/ui/modal/CommunityAnnouncementModal.vue'
 import CurseForgeManualDownloadsModal from '@/components/ui/modal/CurseForgeManualDownloadsModal.vue'
+import DataPackWorldSelectModal from '@/components/ui/modal/DataPackWorldSelectModal.vue'
 import InstanceIconPickerModal from '@/components/ui/modal/InstanceIconPickerModal.vue'
 import ModpackAlreadyInstalledModal from '@/components/ui/modal/ModpackAlreadyInstalledModal.vue'
 import ModpackInstallModal from '@/components/ui/modal/ModpackInstallModal.vue'
-import PrivacyConsentModal from '@/components/ui/modal/PrivacyConsentModal.vue'
 import SurveyAnnouncementModal from '@/components/ui/modal/SurveyAnnouncementModal.vue'
 import NavButton from '@/components/ui/NavButton.vue'
 import NavRail from '@/components/ui/NavRail.vue'
-import OnboardingOverlay from '@/components/ui/onboarding/OnboardingOverlay.vue'
 import QuickInstanceSwitcher from '@/components/ui/QuickInstanceSwitcher.vue'
 import RemoteAnnouncements from '@/components/ui/RemoteAnnouncements.vue'
 import SplashScreen from '@/components/ui/SplashScreen.vue'
@@ -102,7 +100,6 @@ import { useManagedInstances } from '@/composables/useManagedInstances'
 import { minecraftLaunchErrorKey } from '@/composables/useMinecraftLaunchError'
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import { AxolotlBrandConfig, config, getOfficialLabrinthBaseUrl, SitmcConfig } from '@/config'
-import { trackEvent } from '@/helpers/analytics'
 import { users as getUsers } from '@/helpers/auth'
 import { check_reachable } from '@/helpers/auth.js'
 import { get_user, get_version } from '@/helpers/cache.js'
@@ -126,16 +123,13 @@ import { runWhenIdle } from '@/helpers/page-transition'
 import { getQuickScrollEnabled, getShowScrollTop } from '@/helpers/scroll-top-state'
 import {
 	get as getSettings,
-	getPrivacySettings,
 	getUpdateChannel,
 	getUpdatePreferences,
-	type PrivacySettings,
-	savePrivacySettings,
 	set as setSettings,
 } from '@/helpers/settings.ts'
 import { SHORTCUT_ACTIONS, type ShortcutAction } from '@/helpers/shortcut-actions'
 import { resolveAllBindings } from '@/helpers/shortcut-bindings'
-import { get_opening_command, initialize_state, set_discord_activity } from '@/helpers/state'
+import { get_opening_command, initialize_state } from '@/helpers/state'
 import {
 	areUpdatesEnabled,
 	backupAppDbForUpdate,
@@ -184,9 +178,8 @@ const themeStore = useTheming()
 const { hasModal } = useModalStack()
 const router = useRouter()
 const route = useRoute()
-const onSchematicWorkshopPage = computed(() => route.path === '/lab/schematic-preview')
+const onSkinsPage = computed(() => route.path === '/skins')
 const onSettingsPage = computed(() => route.path.startsWith('/settings'))
-const isSchematicFile = (path: string) => /\.(litematic|schematic|schem)$/i.test(path)
 const APP_LEFT_NAV_WIDTH = '4rem'
 
 function getPageTransitionKey(route: RouteLocationNormalizedLoaded) {
@@ -308,10 +301,6 @@ const {
 
 const { browserOffline, offline, setNetworkReachable } = useNetworkStatus()
 
-const showOnboarding = ref(false)
-const onboardingMode = ref('main')
-const onboardingSettings = ref(null)
-const onboardingReplay = ref(false)
 const nativeDecorations = ref(false)
 
 const os = ref('')
@@ -367,8 +356,6 @@ watch(
 )
 
 const stateInitialized = ref(false)
-const privacyConsentModal = ref<InstanceType<typeof PrivacyConsentModal>>()
-const privacyConsentPending = ref(false)
 
 /**
  * Sign-in state the shell watches while it is still starting up.
@@ -407,7 +394,7 @@ const isMaximized = ref(false)
 const authUnreachableDebug = useDebugLogger('AuthReachableChecker')
 const authServerQuery = useQuery({
 	queryKey: ['authServerReachability'],
-	enabled: computed(() => !browserOffline.value),
+	enabled: computed(() => stateInitialized.value && !browserOffline.value),
 	queryFn: async () => {
 		try {
 			await check_reachable()
@@ -708,12 +695,16 @@ onMounted(async () => {
 	document.querySelector('body').addEventListener('auxclick', handleAuxClick)
 	window.addEventListener(DIRECT_LINKS_SYNCED_EVENT, handleDirectLinkSyncReport)
 
-	// Background maintenance must not compete with first paint / route enter.
-	runWhenIdle(() => {
-		void checkUpdates()
-		void warnIfRunningElevated()
-		startDirectLinkSync()
-	})
+	// The background checks read launcher settings after initialization.
+	void stateInitialization
+		.then(() => {
+			runWhenIdle(() => {
+				void checkUpdates()
+				void warnIfRunningElevated()
+				startDirectLinkSync()
+			})
+		})
+		.catch(() => {})
 })
 
 let directLinkSync: (() => Promise<void>) | undefined
@@ -1296,13 +1287,9 @@ async function setupApp() {
 		theme,
 		accent_color,
 		locale,
-		telemetry,
-		telemetry_consent_version,
-		discord_rpc,
 		collapsed_navigation,
 		hide_nametag_skins_page,
 		advanced_rendering,
-		onboarded,
 		default_page,
 		custom_background_path,
 		custom_background_blur,
@@ -1343,10 +1330,6 @@ async function setupApp() {
 	const dev = await isDev()
 	isDevEnvironment.value = dev
 	pendingUpdateAnnouncementVersion.value = pending_update_toast_for_version
-	if (!onboarded && route.path !== '/') await router.replace('/')
-	privacyConsentPending.value = telemetry_consent_version < 1
-	showOnboarding.value = false
-	onboardingSettings.value = initialSettings
 
 	nativeDecorations.value = native_decorations
 	if (os.value !== 'MacOS') await getCurrentWindow().setDecorations(native_decorations)
@@ -1385,22 +1368,8 @@ async function setupApp() {
 	// The server decides both the instances and the minimum launcher version, so
 	// reconcile at startup rather than only when the home page happens to mount:
 	// the blocking update notice must not depend on the page the player lands on.
-	// Waiting for privacy consent keeps large downloads from starting before the
-	// player has agreed to the launcher using the network at all, and the managed
-	// sync holds its own downloads back until the player has signed in.
-	if (!privacyConsentPending.value) {
-		void ensureInstancesSynced()
-	}
-	if (privacyConsentPending.value) {
-		await nextTick()
-		privacyConsentModal.value?.show({
-			telemetry,
-			discord_rpc,
-			consent_version: telemetry_consent_version,
-		})
-	} else {
-		showOnboarding.value = !onboarded
-	}
+	// Instance downloads remain gated until the player has signed in.
+	void ensureInstancesSynced()
 	void reconcileMojangAuthSourceAtStartup().catch(handleError)
 
 	isMaximized.value = await getCurrentWindow().isMaximized()
@@ -1513,45 +1482,6 @@ async function initializeSystemAccentColor() {
 	}
 }
 
-function startOnboarding(mode = 'main') {
-	onboardingReplay.value = false
-	onboardingMode.value = mode
-	showOnboarding.value = true
-}
-
-async function replayOnboarding(mode) {
-	onboardingReplay.value = true
-	onboardingMode.value = mode
-	if (mode === 'main') await router.replace('/')
-	showOnboarding.value = true
-}
-
-async function finishOnboarding() {
-	const wasReplay = onboardingReplay.value
-	const settings = onboardingSettings.value ?? (await getSettings())
-	if (!onboardingReplay.value) {
-		if (onboardingMode.value === 'instance') {
-			settings.onboarding_instance_tour_completed = true
-		} else if (onboardingMode.value === 'main') {
-			settings.onboarded = true
-			settings.onboarding_version = 1
-		}
-		await setSettings(settings)
-		onboardingSettings.value = settings
-	}
-	showOnboarding.value = false
-	onboardingReplay.value = false
-	if (!wasReplay) await scheduleStartupDialogs()
-}
-
-async function skipOnboarding() {
-	await finishOnboarding()
-}
-
-async function closeOnboardingSettings() {
-	if (route.path === '/settings') await router.replace('/')
-}
-
 async function handleUpdateAnnouncementClosed(version) {
 	if (pendingUpdateAnnouncementVersion.value !== version) return
 
@@ -1567,13 +1497,7 @@ async function handleUpdateAnnouncementClosed(version) {
 }
 
 async function scheduleStartupDialogs() {
-	if (
-		!stateInitialized.value ||
-		privacyConsentPending.value ||
-		showOnboarding.value ||
-		updateAnnouncementShowing.value
-	)
-		return
+	if (!stateInitialized.value || updateAnnouncementShowing.value) return
 
 	if (pendingUpdateAnnouncementVersion.value && updateAnnouncementModal.value) {
 		updateAnnouncementShowing.value = true
@@ -1586,42 +1510,6 @@ async function scheduleStartupDialogs() {
 	surveyModal.value?.showIfNeeded()
 }
 
-async function handlePrivacyConsentSaved(privacy: PrivacySettings) {
-	privacyConsentPending.value = false
-	if (onboardingSettings.value) {
-		onboardingSettings.value.telemetry = privacy.telemetry
-		onboardingSettings.value.discord_rpc = privacy.discord_rpc
-		onboardingSettings.value.telemetry_consent_version = privacy.consent_version
-	}
-	if (!onboardingSettings.value?.onboarded) {
-		startOnboarding('main')
-	} else {
-		await scheduleStartupDialogs()
-	}
-}
-
-async function previewPrivacyConsentModal() {
-	try {
-		const current = await getPrivacySettings()
-		const privacy = await savePrivacySettings({
-			telemetry: false,
-			discord_rpc: current.discord_rpc,
-			consent_version: 0,
-		})
-		privacyConsentPending.value = true
-		if (onboardingSettings.value) {
-			onboardingSettings.value.telemetry = privacy.telemetry
-			onboardingSettings.value.discord_rpc = privacy.discord_rpc
-			onboardingSettings.value.telemetry_consent_version = privacy.consent_version
-		}
-		await nextTick()
-		privacyConsentModal.value?.show(privacy)
-	} catch (error) {
-		handleError(error)
-	}
-}
-
-provide('replayOnboarding', replayOnboarding)
 provide(
 	minecraftLaunchErrorKey,
 	async (launchError, payload) =>
@@ -1632,7 +1520,6 @@ const remoteAnnouncementPreview = ref<InstanceType<typeof RemoteAnnouncements>>(
 provide('previewRemoteAnnouncement', (type: 'modal' | 'notification', withAction = false) => {
 	remoteAnnouncementPreview.value?.preview(type, withAction)
 })
-provide('previewPrivacyConsentModal', previewPrivacyConsentModal)
 provide('previewUpdateAnnouncement', (version = null) => {
 	const previewVersion = version ?? pendingUpdateAnnouncementVersion.value
 	if (previewVersion) updateAnnouncementModal.value?.show(previewVersion)
@@ -1772,8 +1659,6 @@ loading.setEnabled(false)
 let initialLoadToken = loading.begin()
 let routerToken = null
 let suspenseToken = null
-let lastDiscordActivity = null
-let discordActivityUpdate = Promise.resolve()
 
 let suspensePending = false
 
@@ -1783,30 +1668,10 @@ router.beforeEach(() => {
 	routerToken = loading.begin()
 })
 
-function syncDiscordActivity(to: RouteLocationNormalizedLoaded) {
-	const activity =
-		typeof to.meta.discordActivity === 'string' ? to.meta.discordActivity : 'Idling...'
-	if (activity === lastDiscordActivity) return
-
-	lastDiscordActivity = activity
-	discordActivityUpdate = discordActivityUpdate
-		.then(() => set_discord_activity(activity))
-		.catch((error) => {
-			if (lastDiscordActivity === activity) lastDiscordActivity = null
-			console.error('Failed to update Discord activity', error)
-		})
-}
-
 router.afterEach((to, from, failure) => {
 	if (!failure) void invoke('lightweight_mode_set_route', { route: to.fullPath })
-	trackEvent('PageView', {
-		path: to.path,
-		fromPath: from.path,
-		failed: failure,
-	})
 	if (!failure) {
 		void directLinkSync?.()
-		if (stateInitialized.value) syncDiscordActivity(to)
 	}
 	setTimeout(() => {
 		if (!suspensePending && stateInitialized.value) {
@@ -1843,7 +1708,6 @@ watch(
 	stateInitialized,
 	(ready) => {
 		if (ready) {
-			syncDiscordActivity(router.currentRoute.value)
 			if (initialLoadToken) {
 				loading.end(initialLoadToken)
 				initialLoadToken = null
@@ -1930,10 +1794,8 @@ const dropImport = useDropImport({
 	installModpackFromPath,
 	contentInstall,
 	fileDrop,
-	onSchematicWorkshopPage,
+	onSkinsPage,
 	onSettingsPage,
-	isSchematicFile,
-	trackEvent,
 	router,
 })
 
@@ -1982,7 +1844,6 @@ const {
 	cancelBatchScan,
 	handleIncompatibilityWarningUpdate,
 	handleIncompatibilityWarningCancel,
-	handleDropInstallSearchCompat,
 
 	// Utility
 	clearDropProcessingNotification,
@@ -2085,6 +1946,7 @@ onMounted(() => {
 	setServerAddServerToInstanceModal(addServerToInstanceModal.value)
 	void (async () => {
 		try {
+			await stateInitialization
 			const ready = await invoke<{
 				pending_crashes: { instance_id: string; uuid: string }[]
 				pending_commands: Parameters<typeof handleCommand>[0][]
@@ -2119,30 +1981,16 @@ const accounts = ref<AccountsCardHandle | null>(null)
 provide('accountsCard', accounts)
 
 /**
- * The login gate comes before everything else: the launcher is useless without a
- * society account, and the onboarding tour walks through pages that need one.
+ * The login gate comes before instance downloads and gameplay, which require a
+ * society account.
  *
  * A sign-in the account site refused opens it too, even when another account is
  * still stored, because the signed-out account cannot be used until it signs in
  * again.
  */
 const loginGateVisible = computed(
-	() =>
-		sessionExpired.value ||
-		(stateInitialized.value &&
-			!privacyConsentPending.value &&
-			minecraftAccounts.value.length === 0),
+	() => sessionExpired.value || (stateInitialized.value && minecraftAccounts.value.length === 0),
 )
-
-/**
- * The society launcher shows no guided tours.
- *
- * The sign-in gate already explains what the launcher is for, and the upstream
- * tours walked through pages this build no longer contains (they appeared as an
- * empty spotlight on instance pages). The machinery is left in place but never
- * becomes visible.
- */
-const onboardingVisible = computed(() => false)
 
 async function refreshMinecraftAccounts() {
 	try {
@@ -2262,9 +2110,6 @@ async function handleCommand(e) {
 			} else {
 				await install_create_modpack_instance(location).catch(handleError)
 			}
-			trackEvent('InstanceCreate', {
-				source: 'CreationModalFileDrop',
-			})
 		}
 	} else if (e.event === 'LaunchInstance') {
 		const instance = await getInstance(e.id).catch(() => null)
@@ -2970,19 +2815,12 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 		@complete="handleSitmcLoginComplete"
 	/>
 	<MinecraftCrashModal ref="minecraftCrashModal" @error="handleError" />
-	<PrivacyConsentModal ref="privacyConsentModal" @saved="handlePrivacyConsentSaved" />
 	<CommunityAnnouncementModal ref="communityAnnouncementModal" />
-	<RemoteAnnouncements
-		:ready="
-			stateInitialized && !privacyConsentPending && !showOnboarding && !updateAnnouncementShowing
-		"
-	/>
+	<RemoteAnnouncements :ready="stateInitialized && !updateAnnouncementShowing" />
 	<RemoteAnnouncements
 		ref="remoteAnnouncementPreview"
 		preview-only
-		:ready="
-			stateInitialized && !privacyConsentPending && !showOnboarding && !updateAnnouncementShowing
-		"
+		:ready="stateInitialized && !updateAnnouncementShowing"
 	/>
 	<SurveyAnnouncementModal ref="surveyModal" />
 	<UpdateAnnouncementModal ref="updateAnnouncementModal" @closed="handleUpdateAnnouncementClosed" />
@@ -3056,6 +2894,7 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 		ref="incompatibilityWarningModal"
 		:key="incompatWarningKey"
 		mode="incompatibility-warning"
+		hide-search-compat
 		:versions="contentInstallIncompatibilityWarningVersions"
 		:current-game-version="contentInstallIncompatibilityWarningCurrentGameVersion"
 		:current-loader="contentInstallIncompatibilityWarningCurrentLoader"
@@ -3068,7 +2907,6 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 		:action-loading="contentInstallIncompatibilityWarningInstalling"
 		@update="handleIncompatibilityWarningUpdate"
 		@cancel="handleIncompatibilityWarningCancel"
-		@search-compat="handleDropInstallSearchCompat"
 	/>
 	<ModpackInstallModal
 		ref="contentInstallModpackInstallModal"
@@ -3125,7 +2963,7 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 	/>
 
 	<!-- Data pack world selection modal -->
-	<InstanceExportModal
+	<DataPackWorldSelectModal
 		ref="dataPackWorldModal"
 		:show-save-as="false"
 		@select="handleBatchOrDatapackWorldSelect"
@@ -3189,14 +3027,6 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 		:done="batchScanDone"
 		:total="batchOriginalCount"
 		@cancel="cancelBatchScan"
-	/>
-
-	<OnboardingOverlay
-		:visible="onboardingVisible"
-		:mode="onboardingMode"
-		@complete="finishOnboarding"
-		@skip="skipOnboarding"
-		@request-close-settings="closeOnboardingSettings"
 	/>
 </template>
 

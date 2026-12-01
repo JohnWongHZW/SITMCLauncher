@@ -1,5 +1,41 @@
 use super::*;
 
+#[test]
+fn legacy_managed_pack_match_checks_download_and_display_identity() {
+    use crate::api::pack::install_from::PackDisplayIdentity;
+
+    let mut location = CreatePackLocation::FromFile {
+        path: None,
+        url: Some("https://example.invalid/managed.mrpack".into()),
+        sha1: Some("a".repeat(40)),
+        size: Some(100),
+        display: Some(PackDisplayIdentity {
+            name: Some("SITMC".into()),
+            game_version: Some("26.2".into()),
+            loader: Some(ModLoader::Fabric),
+            loader_version: Some("0.19.3".into()),
+            icon_url: None,
+        }),
+    };
+    let legacy = InstallRequest::CreateModpackInstance {
+        location: location.clone(),
+        post_install_edit: Some(InstallPostInstallEdit {
+            name: Some("SITMC".into()),
+            ..Default::default()
+        }),
+    };
+    assert!(same_legacy_managed_pack(&legacy, &location));
+    let manual = InstallRequest::CreateModpackInstance {
+        location: location.clone(),
+        post_install_edit: None,
+    };
+    assert!(!same_legacy_managed_pack(&manual, &location));
+    if let CreatePackLocation::FromFile { sha1, .. } = &mut location {
+        *sha1 = Some("b".repeat(40));
+    }
+    assert!(!same_legacy_managed_pack(&legacy, &location));
+}
+
 fn physical_test_item(
     content_id: &str,
     relative_path: &str,
@@ -1740,4 +1776,120 @@ fn upgrade_source_file(
         size: 1,
         enabled,
     }
+}
+
+#[cfg(not(feature = "tauri"))]
+async fn store_managed_pack_job(
+    app_state: &crate::State,
+    server_instance_id: &str,
+    revision: i64,
+    status: InstallJobStatus,
+) -> Uuid {
+    let job_id = Uuid::new_v4();
+    let mut job = InstallJobState::new(InstallRequest::CreateModpackInstance {
+        location: CreatePackLocation::FromFile {
+            path: None,
+            url: Some(format!(
+                "https://example.invalid/{server_instance_id}-{revision}.mrpack"
+            )),
+            sha1: None,
+            size: None,
+            display: None,
+        },
+        post_install_edit: None,
+    });
+    job.managed_pack = Some(ManagedPackInstall {
+        server_instance_id: server_instance_id.to_string(),
+        revision,
+    });
+    store::insert(job_id, &job, status, app_state)
+        .await
+        .unwrap();
+    job_id
+}
+
+#[cfg(not(feature = "tauri"))]
+#[tokio::test]
+async fn retrying_a_superseded_managed_pack_revision_is_rejected() {
+    crate::event::EventState::init().await.unwrap();
+    let root = tempfile::tempdir().unwrap().keep();
+    let app_state =
+        crate::State::init_for_test(root.to_string_lossy().to_string())
+            .await
+            .unwrap();
+
+    let stale = store_managed_pack_job(
+        &app_state,
+        "retry-supersede-slot",
+        4,
+        InstallJobStatus::Failed,
+    )
+    .await;
+    let current = store_managed_pack_job(
+        &app_state,
+        "retry-supersede-slot",
+        5,
+        InstallJobStatus::Succeeded,
+    )
+    .await;
+
+    let stale_record = store::get_required(stale, &app_state).await.unwrap();
+    assert!(
+        ensure_managed_pack_revision_current(&stale_record, &app_state)
+            .await
+            .is_err()
+    );
+
+    let current_record =
+        store::get_required(current, &app_state).await.unwrap();
+    assert!(
+        ensure_managed_pack_revision_current(&current_record, &app_state)
+            .await
+            .is_ok()
+    );
+}
+
+#[cfg(not(feature = "tauri"))]
+#[tokio::test]
+async fn retrying_a_managed_pack_whose_slot_moved_on_is_rejected() {
+    crate::event::EventState::init().await.unwrap();
+    let root = tempfile::tempdir().unwrap().keep();
+    let app_state =
+        crate::State::init_for_test(root.to_string_lossy().to_string())
+            .await
+            .unwrap();
+
+    let job = store_managed_pack_job(
+        &app_state,
+        "installed-supersede-slot",
+        4,
+        InstallJobStatus::Failed,
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO managed_instances
+             (server_instance_id, instance_id, revision, target_revision,
+              name, updated)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(server_instance_id) DO UPDATE SET
+             instance_id = excluded.instance_id,
+             revision = excluded.revision,
+             target_revision = excluded.target_revision",
+    )
+    .bind("installed-supersede-slot")
+    .bind("local-instance")
+    .bind(7_i64)
+    .bind(7_i64)
+    .bind("SITMC pack")
+    .bind(0_i64)
+    .execute(&app_state.pool)
+    .await
+    .unwrap();
+
+    let record = store::get_required(job, &app_state).await.unwrap();
+    assert!(
+        ensure_managed_pack_revision_current(&record, &app_state)
+            .await
+            .is_err()
+    );
 }

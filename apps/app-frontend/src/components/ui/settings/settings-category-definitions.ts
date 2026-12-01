@@ -3,19 +3,17 @@ import { defineMessage, type MessageDescriptor } from '@modrinth/ui'
 export type SettingsCategoryId =
 	| 'interface'
 	| 'home-navigation'
-	| 'language-translation'
 	| 'shortcut-settings'
 	| 'instance-sync'
 	| 'java-performance'
 	| 'content-downloads'
 	| 'storage-backups'
-	| 'privacy-data'
 	| 'updates'
 	| 'about'
 	| 'logs'
 	| 'feature-flags'
 
-export type SettingsGroupId = 'launcher' | 'game' | 'data-privacy' | 'support' | 'developer'
+export type SettingsGroupId = 'launcher' | 'game' | 'support' | 'developer'
 
 export interface SettingsCategoryDefinition {
 	id: SettingsCategoryId
@@ -23,14 +21,12 @@ export interface SettingsCategoryDefinition {
 	group: SettingsGroupId
 	flushContent?: boolean
 	developerOnly?: boolean
-	onboardingId?: string
 }
 
 /**
  * Ordered by daily-use priority within each group:
  * - launcher: how the shell looks and is operated
- * - game: how Minecraft launches and gets content
- * - data-privacy: disk footprint and what leaves the machine
+ * - game: Minecraft, its downloads, and local data
  * - support: update, identity, then diagnostics
  * - developer: hidden unless developer mode
  */
@@ -39,10 +35,9 @@ export const settingsCategoryDefinitions: SettingsCategoryDefinition[] = [
 		id: 'interface',
 		name: defineMessage({
 			id: 'app.settings.tabs.interface',
-			defaultMessage: 'Appearance',
+			defaultMessage: 'Appearance & language',
 		}),
 		group: 'launcher',
-		onboardingId: 'settings-tab-interface',
 	},
 	{
 		id: 'home-navigation',
@@ -51,7 +46,6 @@ export const settingsCategoryDefinitions: SettingsCategoryDefinition[] = [
 			defaultMessage: 'Home & navigation',
 		}),
 		group: 'launcher',
-		onboardingId: 'settings-tab-home-navigation',
 	},
 	{
 		id: 'shortcut-settings',
@@ -60,16 +54,6 @@ export const settingsCategoryDefinitions: SettingsCategoryDefinition[] = [
 			defaultMessage: 'Keyboard shortcuts',
 		}),
 		group: 'launcher',
-		onboardingId: 'settings-tab-shortcut-settings',
-	},
-	{
-		id: 'language-translation',
-		name: defineMessage({
-			id: 'app.settings.tabs.language',
-			defaultMessage: 'Language',
-		}),
-		group: 'launcher',
-		onboardingId: 'settings-tab-language-translation',
 	},
 	{
 		id: 'instance-sync',
@@ -78,7 +62,6 @@ export const settingsCategoryDefinitions: SettingsCategoryDefinition[] = [
 			defaultMessage: 'Instance synchronization',
 		}),
 		group: 'game',
-		onboardingId: 'settings-tab-instance-sync',
 	},
 	{
 		id: 'java-performance',
@@ -87,7 +70,6 @@ export const settingsCategoryDefinitions: SettingsCategoryDefinition[] = [
 			defaultMessage: 'Java & performance',
 		}),
 		group: 'game',
-		onboardingId: 'settings-tab-java-performance',
 	},
 	{
 		id: 'content-downloads',
@@ -96,7 +78,6 @@ export const settingsCategoryDefinitions: SettingsCategoryDefinition[] = [
 			defaultMessage: 'Content & downloads',
 		}),
 		group: 'game',
-		onboardingId: 'settings-tab-content-downloads',
 	},
 	{
 		id: 'storage-backups',
@@ -104,17 +85,7 @@ export const settingsCategoryDefinitions: SettingsCategoryDefinition[] = [
 			id: 'app.settings.tabs.storage-backups',
 			defaultMessage: 'Storage & backups',
 		}),
-		group: 'data-privacy',
-		onboardingId: 'settings-tab-storage-backups',
-	},
-	{
-		id: 'privacy-data',
-		name: defineMessage({
-			id: 'app.settings.tabs.privacy-data',
-			defaultMessage: 'Privacy & data sharing',
-		}),
-		group: 'data-privacy',
-		onboardingId: 'settings-tab-privacy-data',
+		group: 'game',
 	},
 	{
 		id: 'updates',
@@ -123,7 +94,6 @@ export const settingsCategoryDefinitions: SettingsCategoryDefinition[] = [
 			defaultMessage: 'Updates',
 		}),
 		group: 'support',
-		onboardingId: 'settings-tab-updates',
 	},
 	{
 		id: 'about',
@@ -132,7 +102,6 @@ export const settingsCategoryDefinitions: SettingsCategoryDefinition[] = [
 			defaultMessage: 'About',
 		}),
 		group: 'support',
-		onboardingId: 'settings-tab-about',
 	},
 	{
 		id: 'logs',
@@ -141,7 +110,6 @@ export const settingsCategoryDefinitions: SettingsCategoryDefinition[] = [
 			defaultMessage: 'Logs & diagnostics',
 		}),
 		group: 'support',
-		onboardingId: 'settings-tab-logs',
 	},
 	{
 		id: 'feature-flags',

@@ -54,7 +54,7 @@ const LOG_COMPACTION_THRESHOLD: usize = 20;
 const MAX_LOG_DISPLAY_BYTES: usize = 2 * 1024 * 1024;
 const MAX_LOG_DISPLAY_LINE_BYTES: usize = 64 * 1024;
 const LOG_DISPLAY_TRUNCATION_MARKER: &str =
-    "\n… [log display truncated by Axolotl] …\n";
+    "\n… [log display truncated by SITMC Launcher] …\n";
 
 #[derive(Serialize, Debug)]
 pub struct LatestLogCursor {
@@ -847,30 +847,21 @@ mod tests {
         // The generic dialect resolves to the isolated version directory; the
         // absolute path keeps helpers inside the linked installation instead
         // of a ghost `profiles/<path>` folder.
-        assert_eq!(
-            resolved,
-            minecraft
-                .path()
-                .join("versions")
-                .join("logs-resolve")
-                .to_string_lossy()
-        );
+        // The fixture root may carry a Windows 8.3 short name while the launcher
+        // stores the canonical path, so compare against the canonical form.
+        let version_dir = dunce::canonicalize(
+            minecraft.path().join("versions").join("logs-resolve"),
+        )
+        .unwrap();
+        assert_eq!(resolved, version_dir.to_string_lossy());
         assert!(game_dir_override.is_none());
         assert_eq!(
             state.directories.instance_logs_dir(&resolved),
-            minecraft
-                .path()
-                .join("versions")
-                .join("logs-resolve")
-                .join("logs")
+            version_dir.join("logs")
         );
         assert_eq!(
             state.directories.crash_reports_dir(&resolved),
-            minecraft
-                .path()
-                .join("versions")
-                .join("logs-resolve")
-                .join("crash-reports")
+            version_dir.join("crash-reports")
         );
         assert!(
             !state
@@ -890,16 +881,17 @@ mod tests {
 
         assert!(compacted.display_truncated);
         assert!(compacted.output.len() <= MAX_LOG_DISPLAY_BYTES);
-        assert!(compacted.output.contains("truncated by Axolotl"));
+        assert!(compacted.output.contains("truncated by SITMC Launcher"));
         assert!(compacted.output.is_char_boundary(compacted.output.len()));
     }
 
     #[test]
     fn display_compaction_bounds_many_distinct_lines() {
-        let log = (0..100_000)
-            .map(|index| format!("line-{index}\n"))
+        let log = (0..250_000)
+            .map(|index| format!("line-{index:06}\n"))
             .collect::<String>();
 
+        assert!(log.len() > MAX_LOG_DISPLAY_BYTES);
         let compacted = compact_log_for_display(&log);
 
         assert!(compacted.display_truncated);

@@ -316,7 +316,6 @@ async fn prepare_pack(
                 &file.url,
                 file.hashes.get("sha1").map(String::as_str),
                 None,
-                None,
                 &state.fetch_semaphore,
                 &state.pool,
             )

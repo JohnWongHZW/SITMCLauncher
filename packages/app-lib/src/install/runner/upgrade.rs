@@ -1118,10 +1118,6 @@ pub(super) async fn apply_upgrade_content(
         parsed = ?fail_after_mutations,
         "T11 upgrade fault injection enabled"
     );
-    #[cfg(not(debug_assertions))]
-    tracing::warn!(
-        "T11 upgrade fault injection unavailable: debug_assertions=false"
-    );
     #[cfg(debug_assertions)]
     let pause_after_mutations = injected_upgrade_pause_after_mutations();
     #[cfg(debug_assertions)]

@@ -26,7 +26,11 @@ const UNMAPPED = 20260101000000
 let settingsDir
 
 function run(args, { configDir = settingsDir, env = {} } = {}) {
-	const environment = { ...process.env, ...env }
+	const environment = {
+		...process.env,
+		AXOLOTL_LAUNCHER_IMAGES: 'definitely-not-running.exe',
+		...env,
+	}
 	delete environment.THESEUS_CONFIG_DIR
 	if (configDir) environment.THESEUS_CONFIG_DIR = configDir
 

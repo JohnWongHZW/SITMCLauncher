@@ -359,7 +359,7 @@ async fn persist_bulk_dependency_edges(
     }
     let _instance_lock = state.lock_instance_content(instance_id).await;
     let scope = resolve_content_scope(instance_id, None, state).await?;
-    let mut tx = state.pool.begin().await?;
+    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
     for dependency in dependency_additions {
         let Some(parent) = applied
             .iter()

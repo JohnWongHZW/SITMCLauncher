@@ -134,4 +134,29 @@ export const storageMessages = defineMessages({
 		id: 'app.settings.tabs.storage',
 		defaultMessage: 'Storage',
 	},
+	reclaimableTitle: {
+		id: 'app.settings.storage.reclaimable.title',
+		defaultMessage: 'Obsolete server resource pack cache',
+	},
+	reclaimableDescription: {
+		id: 'app.settings.storage.reclaimable.description',
+		defaultMessage:
+			'Found {count} superseded server pack cache or temporary files ({size}). Cleaning keeps each server’s latest cached pack so you will not need to re-download it.',
+	},
+	reclaimableAction: {
+		id: 'app.settings.storage.reclaimable.action',
+		defaultMessage: 'Clean up',
+	},
+	reclaimableCleaning: {
+		id: 'app.settings.storage.reclaimable.cleaning',
+		defaultMessage: 'Cleaning…',
+	},
+	reclaimableDone: {
+		id: 'app.settings.storage.reclaimable.done',
+		defaultMessage: 'Freed {size} ({count} files removed).',
+	},
+	reclaimableSkippedRunning: {
+		id: 'app.settings.storage.reclaimable.skipped-running',
+		defaultMessage: 'Skipped {count} running instance(s). Close the game first to clean them.',
+	},
 })

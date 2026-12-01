@@ -1424,9 +1424,9 @@ pub(crate) async fn upsert_instance_launch_overrides(
     Ok(())
 }
 
-pub(crate) async fn delete_instance_by_id(
+pub(crate) async fn delete_instance_by_id<'e>(
     instance_id: &str,
-    pool: &SqlitePool,
+    executor: impl sqlx::SqliteExecutor<'e>,
 ) -> crate::Result<()> {
     sqlx::query!(
         "
@@ -1435,7 +1435,7 @@ pub(crate) async fn delete_instance_by_id(
 		",
         instance_id,
     )
-    .execute(pool)
+    .execute(executor)
     .await?;
 
     Ok(())

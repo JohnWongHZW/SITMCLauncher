@@ -80,10 +80,9 @@ test('Downloads covers upgrade phases and safely falls back for unknown phases',
 	assert.match(source, /message \?\? messages\.unknownPhase/)
 })
 
-test('Downloads history links persisted upgrade result to standalone page', () => {
+test('Downloads history omits unrouted upgrade result links', () => {
 	const source = readFileSync(new URL('./Downloads.vue', import.meta.url), 'utf8')
-	assert.match(source, /tab === 'history' && isSuccessfulUpgradeJob\(job\)/)
-	assert.match(source, /router\.push\(upgradeResultLocation\(job\)\)/)
-	assert.match(source, /messages\.viewUpgradeResult/)
+	assert.doesNotMatch(source, /upgradeResultLocation/)
+	assert.doesNotMatch(source, /messages\.viewUpgradeResult/)
 	assert.doesNotMatch(source, /UpgradeResultDetails/)
 })
