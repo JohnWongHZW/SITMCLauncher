@@ -79,9 +79,24 @@ jobs:
       # so CI layers `tauri-ci.conf.json` on top to build the same modern NSIS
       # installer without signing. Signed artifacts are produced and verified by
       # axolotl-release.yml, which has the key.
+      # Tauri provisions the NSIS toolchain itself and validates a pinned hash,
+      # but it fetches the archive once with no retry: a truncated download fails
+      # the whole job. Retry with a cleaned toolchain directory so the next
+      # attempt refetches it instead of reusing a partial file.
       - name: Build modern Windows installer
         if: runner.os == 'Windows'
-        run: pnpm --filter @modrinth/app tauri build --config tauri-release.conf.json --config tauri-modern.conf.json --config tauri-ci.conf.json
+        shell: pwsh
+        run: |
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            pnpm --filter @modrinth/app tauri build --config tauri-release.conf.json --config tauri-modern.conf.json --config tauri-ci.conf.json
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            if ($attempt -eq 3) {
+              throw "Modern installer build failed after $attempt attempts"
+            }
+            Write-Warning "Attempt $attempt failed; refetching the NSIS toolchain"
+            Remove-Item -Recurse -Force "$env:LOCALAPPDATA\tauri\NSIS" -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 15
+          }
       - name: Verify modern Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
@@ -93,7 +108,18 @@ jobs:
           Write-Output "Built modern installer: $($installers[0].Name)"
       - name: Build native NSIS Windows installer
         if: runner.os == 'Windows'
-        run: pnpm --filter @modrinth/app tauri build --config tauri-ci.conf.json
+        shell: pwsh
+        run: |
+          for ($attempt = 1; $attempt -le 3; $attempt++) {
+            pnpm --filter @modrinth/app tauri build --config tauri-ci.conf.json
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            if ($attempt -eq 3) {
+              throw "Native installer build failed after $attempt attempts"
+            }
+            Write-Warning "Attempt $attempt failed; refetching the NSIS toolchain"
+            Remove-Item -Recurse -Force "$env:LOCALAPPDATA\tauri\NSIS" -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 15
+          }
       - name: Verify native NSIS Windows installer
         if: runner.os == 'Windows'
         shell: pwsh
