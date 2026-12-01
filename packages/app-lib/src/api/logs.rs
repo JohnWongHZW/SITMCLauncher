@@ -847,30 +847,21 @@ mod tests {
         // The generic dialect resolves to the isolated version directory; the
         // absolute path keeps helpers inside the linked installation instead
         // of a ghost `profiles/<path>` folder.
-        assert_eq!(
-            resolved,
-            minecraft
-                .path()
-                .join("versions")
-                .join("logs-resolve")
-                .to_string_lossy()
-        );
+        // The fixture root may carry a Windows 8.3 short name while the launcher
+        // stores the canonical path, so compare against the canonical form.
+        let version_dir = dunce::canonicalize(
+            minecraft.path().join("versions").join("logs-resolve"),
+        )
+        .unwrap();
+        assert_eq!(resolved, version_dir.to_string_lossy());
         assert!(game_dir_override.is_none());
         assert_eq!(
             state.directories.instance_logs_dir(&resolved),
-            minecraft
-                .path()
-                .join("versions")
-                .join("logs-resolve")
-                .join("logs")
+            version_dir.join("logs")
         );
         assert_eq!(
             state.directories.crash_reports_dir(&resolved),
-            minecraft
-                .path()
-                .join("versions")
-                .join("logs-resolve")
-                .join("crash-reports")
+            version_dir.join("crash-reports")
         );
         assert!(
             !state

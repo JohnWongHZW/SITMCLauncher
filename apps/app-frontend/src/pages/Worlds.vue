@@ -28,7 +28,7 @@ const messages = defineMessages({
 	worlds: { id: 'app.worlds.title', defaultMessage: 'Worlds' },
 	instance: { id: 'app.worlds.instance', defaultMessage: 'Game instance' },
 	noInstances: {
-		id: 'app.lab.recipe-generator.instance-export.no-instances',
+		id: 'app.worlds.no-instances',
 		defaultMessage: 'No installed instances are available.',
 	},
 	noWorlds: {

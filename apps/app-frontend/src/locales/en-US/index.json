@@ -6128,6 +6128,9 @@
   "app.world.world-item.players-online": {
     "message": "{count} online"
   },
+  "app.worlds.empty": {
+    "message": "No visible worlds or servers in this instance."
+  },
   "app.worlds.install-map.instance-not-ready": {
     "message": "Wait for this instance to finish installing before adding a map."
   },
@@ -6136,6 +6139,18 @@
   },
   "app.worlds.install-map.unknown-instance": {
     "message": "The selected instance is no longer available."
+  },
+  "app.worlds.instance": {
+    "message": "Game instance"
+  },
+  "app.worlds.load-failed": {
+    "message": "Could not load worlds."
+  },
+  "app.worlds.no-instances": {
+    "message": "No installed instances are available."
+  },
+  "app.worlds.open-folder": {
+    "message": "Open world folder"
   },
   "app.worlds.title": {
     "message": "Worlds"

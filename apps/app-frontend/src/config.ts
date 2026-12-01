@@ -13,10 +13,11 @@ export const AxolotlBrandConfig = Object.freeze({
 	qqChannelUrl: '',
 	sponsorUrl: '',
 	surveyUrl: '',
-	// The bundle identifier is deliberately unchanged by the rename: Windows keys
-	// the installed app, its data directory and the updater on it, so changing it
-	// would orphan every existing installation instead of updating it.
-	bundleIdentifier: 'red.ghs.axolotl',
+	// The bundle identifier keys the installed app, its data directory and the
+	// updater. It is `club.sitmc.launcher`; installs that still sit on the old
+	// `red.ghs.axolotl` identifier are migrated on startup by
+	// `apps/app/src/legacy.rs`, so never reintroduce the old value here.
+	bundleIdentifier: 'club.sitmc.launcher',
 	// Same reason: an existing install already registered this deep-link scheme.
 	deepLinkScheme: 'axolotl',
 	userAgent: (version: string, os: string) => `sitmc-launcher/${version} (${os})`,

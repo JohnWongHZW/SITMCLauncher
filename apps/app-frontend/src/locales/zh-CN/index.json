@@ -4400,6 +4400,9 @@
   "app.worlds.load-failed": {
     "message": "无法加载世界列表。"
   },
+  "app.worlds.no-instances": {
+    "message": "没有可用的已安装实例。"
+  },
   "app.worlds.open-folder": {
     "message": "打开世界文件夹"
   },
