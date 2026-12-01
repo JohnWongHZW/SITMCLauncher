@@ -209,13 +209,10 @@ onUnmounted(() => {
 					</div>
 					<span v-if="dashboardDensity !== 'compact'" aria-hidden="true">•</span>
 					<span v-if="modpack" class="flex items-center gap-1 truncate text-secondary">
-						<router-link
-							class="inline-flex items-center gap-1 truncate hover:underline text-secondary smart-clickable:allow-pointer-events"
-							:to="`/project/${modpack.id}`"
-						>
+						<span class="inline-flex items-center gap-1 truncate">
 							<Avatar :src="modpack.icon_url" size="16px" class="shrink-0" />
 							<span class="truncate">{{ modpack.title }}</span>
-						</router-link>
+						</span>
 						({{ loader }} {{ instance.game_version }})
 					</span>
 					<span v-else-if="loadingModpack" class="flex items-center gap-1 truncate text-secondary">

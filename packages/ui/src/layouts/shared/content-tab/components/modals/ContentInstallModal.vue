@@ -378,7 +378,7 @@ export interface ContentInstallProjectOwner {
 export interface ContentInstallProjectInfo {
 	title: string
 	iconUrl?: string | null
-	link: string
+	link?: string
 	owner?: ContentInstallProjectOwner | null
 }
 

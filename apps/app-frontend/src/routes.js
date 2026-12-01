@@ -146,6 +146,11 @@ export default new createRouter({
 				},
 			],
 		},
+		{
+			path: '/:pathMatch(.*)*',
+			name: 'NotFound',
+			redirect: '/',
+		},
 	],
 	linkActiveClass: 'router-link-active',
 	linkExactActiveClass: 'router-link-exact-active',

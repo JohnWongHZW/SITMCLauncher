@@ -902,10 +902,6 @@ export function createContentInstall(opts: {
 			projectInfo.value = {
 				title: project.title,
 				iconUrl: project.icon_url,
-				link:
-					currentProvider === 'curseforge'
-						? `/project/curseforge/${currentCurseForgeProject?.id}`
-						: `/project/${project.slug ?? project.id}`,
 			}
 			if (currentProvider === 'curseforge' && currentCurseForgeProject?.authors[0]) {
 				const author = currentCurseForgeProject.authors[0]

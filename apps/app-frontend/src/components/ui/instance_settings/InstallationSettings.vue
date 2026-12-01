@@ -228,9 +228,6 @@ provideInstallationSettings({
 			return {
 				iconUrl: modpackInfo.value.project.icon_url,
 				title: modpackInfo.value.project.title,
-				link: isCurseForgeLinkedModpack.value
-					? `/project/curseforge/${String(modpackInfo.value.project.id).replace(/^curseforge:/, '')}`
-					: `/project/${modpackInfo.value.project.slug ?? modpackInfo.value.project.id}`,
 				versionNumber: modpackInfo.value.version?.version_number,
 			}
 		}
@@ -240,7 +237,6 @@ provideInstallationSettings({
 			return {
 				iconUrl: instance.value.icon_path,
 				title: instance.value.name,
-				link: `/project/curseforge/${instance.value.link.project_id}`,
 				versionNumber: instance.value.link.version_id,
 			}
 		}
@@ -257,7 +253,6 @@ provideInstallationSettings({
 			return {
 				iconUrl: instance.value.icon_path,
 				title: instance.value.name,
-				link: `/project/${projectId}`,
 				versionNumber: versionId ?? undefined,
 			}
 		}
