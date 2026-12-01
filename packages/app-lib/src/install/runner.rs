@@ -259,10 +259,7 @@ fn same_legacy_managed_pack(
 fn managed_pack_url(request: &InstallRequest) -> String {
     match request {
         InstallRequest::CreateModpackInstance {
-            location:
-                CreatePackLocation::FromFile {
-                    url: Some(url), ..
-                },
+            location: CreatePackLocation::FromFile { url: Some(url), .. },
             ..
         } => url.clone(),
         _ => String::new(),
